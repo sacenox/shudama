@@ -29,9 +29,42 @@ const AUDIO_CUES = [
   'audio/shield.wav',
 ];
 
+const TEXTURES = [
+  { id: 1, url: 'textures/ui-atlas.png', filter: 'linear', wrap: 'clamp' },
+  { id: 2, url: 'textures/course-cards.png', filter: 'linear', wrap: 'clamp' },
+  { id: 3, url: 'textures/desk-wood.png', filter: 'linear', wrap: 'clamp' },
+  { id: 4, url: 'textures/vfx-atlas.png', filter: 'linear', wrap: 'repeat' },
+];
+
 const GLB_CUSTOM_FS = `
 vec3 acesTone(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+float paperHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float paperValueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = paperHash(i);
+  float b = paperHash(i + vec2(1.0, 0.0));
+  float c = paperHash(i + vec2(0.0, 1.0));
+  float d = paperHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float cottonPaperGrain(vec3 wp, vec3 n) {
+  vec3 an = abs(n);
+  vec2 uv = an.y > 0.55 ? wp.xz : (an.x > an.z ? wp.zy : wp.xy);
+  float tooth = paperValueNoise(uv * 12.0);
+  float f1 = sin(uv.x * 46.0 + uv.y * 9.0 + tooth * 3.1) * 0.5 + 0.5;
+  float f2 = sin(uv.y * 44.0 - uv.x * 8.0 + tooth * 2.7) * 0.5 + 0.5;
+  return (tooth * 0.54 + f1 * 0.23 + f2 * 0.23) - 0.5;
 }
 
 bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, float isSkinned, out vec4 result) {
@@ -72,7 +105,7 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   float shadow = sampleShadowPcf(vShadowPos, N, keyDir);
   float dist = length(uCamPosTime.xyz - worldPos);
   float fog = smoothstep(52.0, 190.0, dist) * 0.40;
-  vec3 mistCol = vec3(0.88, 0.82, 0.72);
+  vec3 mistCol = vec3(0.89, 0.84, 0.75);
 
   if (shadingId == 18) {
     float fres = pow(1.0 - ndv, 2.1);
@@ -92,18 +125,24 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   }
 
   if (shadingId == 16) {
-    float r = clamp(roughness, 0.16, 0.96);
+    float grain = cottonPaperGrain(worldPos, N);
+    float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
+    float isPaper = smoothstep(0.14, 0.48, luma) * (1.0 - metallic);
+    vec3 paperAlbedo = albedo * (1.0 + grain * 0.095 * isPaper);
+    float crease = 1.0 - smoothstep(0.35, 0.96, ao);
+    paperAlbedo = mix(paperAlbedo, paperAlbedo * vec3(0.86, 0.79, 0.68), crease * 0.52 * isPaper);
+    float r = clamp(roughness + grain * 0.08 * isPaper, 0.18, 0.98);
     float a = r * r;
     float a2 = a * a;
     float k = (r + 1.0) * (r + 1.0) * 0.125;
     float gvDenom = ndv * (1.0 - k) + k;
-    vec3 f0 = mix(vec3(0.038), albedo, metallic);
-    vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
+    vec3 f0 = mix(vec3(0.032), paperAlbedo, metallic);
+    vec3 diffBase = (1.0 - metallic) * paperAlbedo * INV_PI;
     float sunVis = mix(0.32, 1.0, shadow);
-    vec3 sunRad = vec3(1.84, 1.62, 1.32) * sunVis;
+    vec3 sunRad = vec3(1.88, 1.64, 1.30) * sunVis;
     vec3 total = shadeGgx(keyDir, sunRad, N, V, diffBase, f0, a2, k, gvDenom);
     vec3 fillDir = normalize(vec3(0.58, 0.40, -0.60));
-    total += shadeGgx(fillDir, vec3(0.25, 0.30, 0.39), N, V, diffBase, f0, a2, k, gvDenom);
+    total += shadeGgx(fillDir, vec3(0.24, 0.29, 0.38), N, V, diffBase, f0, a2, k, gvDenom);
     for (int i = 0; i < 16; i++) {
       if (i >= uLightCount) break;
       vec4 posRad = uLightPosRad[i];
@@ -120,11 +159,11 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
         total += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.65), N, V, diffBase, f0, a2, k, gvDenom);
       }
     }
-    vec3 hemi = mix(vec3(0.27, 0.29, 0.34), vec3(0.58, 0.54, 0.48), N.y * 0.5 + 0.5);
-    float creaseAo = mix(0.28, 1.0, ao);
-    vec3 ambient = albedo * hemi * creaseAo * (1.0 - metallic * 0.58);
-    float rim = pow(1.0 - ndv, 3.0) * smoothstep(-0.15, 0.9, N.y) * 0.14;
-    vec3 lit = ambient + total * mix(0.46, 1.0, ao) + vec3(0.98, 0.90, 0.78) * rim + emissive;
+    vec3 hemi = mix(vec3(0.26, 0.28, 0.34), vec3(0.60, 0.55, 0.47), N.y * 0.5 + 0.5);
+    float creaseAo = mix(0.24, 1.0, ao);
+    vec3 ambient = paperAlbedo * hemi * creaseAo * (1.0 - metallic * 0.58);
+    float rim = pow(1.0 - ndv, 3.0) * smoothstep(-0.15, 0.9, N.y) * 0.13;
+    vec3 lit = ambient + total * mix(0.44, 1.0, ao) + vec3(0.98, 0.90, 0.78) * rim + emissive;
     lit = mix(lit, mistCol, fog);
     result = vec4(max(lit, vec3(0.0)), alpha);
     return true;
@@ -161,46 +200,32 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
 `;
 
 const WORLD_CUSTOM_FS = `
+float cloudLayer(vec2 p, float t) {
+  vec2 w = vec2(sin(p.y * 1.15 + t * 0.4) * 0.65, cos(p.x * 1.05 - t * 0.3) * 0.65);
+  vec2 q = p + w;
+  float c1 = sin(q.x * 1.35 + cos(q.y * 1.25)) * cos(q.y * 1.30 - sin(q.x * 1.15));
+  float c2 = sin((q.x * 2.45 - q.y * 1.95) + t * 0.35) * cos((q.x * 1.80 + q.y * 2.35) - t * 0.25);
+  float c3 = sin((q.x * 4.4 + q.y * 3.7) - t * 0.2) * 0.5 + 0.5;
+  return c1 * 0.52 + c2 * 0.34 + (c3 - 0.5) * 0.26;
+}
+
 bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
-  vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
-    ? normalize(uKeyDirAmbient.xyz)
-    : normalize(vec3(-0.52, 0.78, 0.34));
-
-  if (shadingId == 17) {
-    float zCurve = worldPos.z * 2.8 + sin(worldPos.x * 0.45) * 0.55;
-    float grain = sin(zCurve * 2.1) * 0.5 + 0.5;
-    float fine = sin(worldPos.z * 24.0 + sin(worldPos.x * 0.8) * 2.0) * 0.5 + 0.5;
-    float plank = smoothstep(0.0, 0.04, abs(fract(worldPos.z * 0.22) - 0.5));
-    vec3 warmA = vec3(0.80, 0.64, 0.44);
-    vec3 warmB = vec3(0.65, 0.50, 0.33);
-    vec3 wood = mix(warmB, warmA, grain * 0.68 + fine * 0.32) * mix(0.85, 1.0, plank);
-    float vig = 1.0 - smoothstep(4.5, 19.0, length(worldPos.xz)) * 0.16;
-    float ndl = max(dot(N, keyDir), 0.0);
-    vec3 lit = wood * (0.64 + 0.48 * ndl) * vig;
-    result = vec4(lit, 1.0);
-    return true;
-  }
-
   if (shadingId == 18) {
-    vec2 p = worldPos.xz * 0.042;
-    float c1 = sin(p.x * 2.1 + time * 0.035 + sin(p.y * 1.8)) * cos(p.y * 2.0 - time * 0.025 + cos(p.x * 1.6));
-    float c2 = sin((p.x * 3.7 - p.y * 2.8) + time * 0.02) * 0.5 + 0.5;
-    float c3 = cos((p.x * 6.4 + p.y * 5.0) - time * 0.015) * 0.5 + 0.5;
-    float puff = smoothstep(-0.34, 0.72, c1 * 0.56 + (c2 - 0.5) * 0.52 + (c3 - 0.5) * 0.26);
-    vec3 valley = vec3(0.42, 0.50, 0.60);
-    vec3 ridge = vec3(0.96, 0.90, 0.79);
-    vec3 baseCol = mix(valley, ridge, puff);
+    vec2 p = worldPos.xz * 0.052 + vec2(time * 0.032, -time * 0.020);
+    float base = cloudLayer(p, time * 0.15);
+    float puff = smoothstep(-0.42, 0.62, base);
+    float sunSlope = clamp(cos(p.x * 1.35 - p.y * 1.1) * 0.5 + 0.5, 0.0, 1.0);
+    vec3 valley = vec3(0.32, 0.42, 0.55);
+    vec3 midMist = vec3(0.77, 0.79, 0.81);
+    vec3 sunTop = vec3(1.0, 0.95, 0.85);
+    vec3 baseCol = mix(valley, midMist, smoothstep(0.0, 0.52, puff));
+    baseCol = mix(baseCol, sunTop, smoothstep(0.38, 0.92, puff));
+    baseCol += vec3(0.08, 0.06, 0.04) * sunSlope * puff;
     float dist = length(uCamPosTime.xyz - worldPos);
-    float fade = 1.0 - smoothstep(55.0, 190.0, dist);
-    result = vec4(baseCol, color.a * fade * (0.58 + 0.38 * puff));
-    return true;
-  }
-
-  if (shadingId == 19) {
-    float r2 = dot(localPos.xz, localPos.xz);
-    if (r2 > 1.0) discard;
-    float falloff = exp(-r2 * 4.2) * smoothstep(1.0, 0.55, r2);
-    result = vec4(vec3(0.06, 0.05, 0.05), color.a * falloff);
+    float fade = 1.0 - smoothstep(68.0, 210.0, dist);
+    float haze = smoothstep(46.0, 175.0, dist) * 0.42;
+    baseCol = mix(baseCol, vec3(0.91, 0.87, 0.79), haze);
+    result = vec4(baseCol, color.a * fade * (0.68 + 0.30 * puff));
     return true;
   }
 
@@ -215,6 +240,7 @@ const SHOT_IDS = {
   'course-desk': 3,
   'medal-slip': 4,
   'hazards': 5,
+  'countdown': 6,
 };
 
 function loadGhostForCourse(blood, statePtr, cid) {
@@ -287,6 +313,7 @@ bootGame({
   ffiPrefix: 'shudama',
   manifestUrl: 'models/manifest.json',
   fontUrl: 'textures/font-sdf.png',
+  textures: TEXTURES,
   audioCues: AUDIO_CUES,
   pointerLock: true,
   shaders: {

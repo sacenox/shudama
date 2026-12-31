@@ -40,7 +40,7 @@ tab set viewport "$WIDTH" "$HEIGHT" >/dev/null
 
 capture_shot() {
   shot_name="$1"
-  out_file="build/gate3-${shot_name}.png"
+  out_file="build/v2-${shot_name}.png"
   tab open "${BASE_URL}/?shot=${shot_name}" >/dev/null
   tab eval "new Promise((resolve, reject) => {
     const deadline = performance.now() + 20000;
@@ -51,7 +51,7 @@ capture_shot() {
         return;
       }
       const h = window.__gota;
-      if (h && h.ready && h.assetsLoaded >= 23) {
+      if (h && h.ready && h.assetsLoaded >= 23 && h.texturesLoaded >= 5) {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve('ready')));
         return;
       }
@@ -68,6 +68,7 @@ capture_shot() {
   echo "shot: $out_file"
   echo "  problem: $(tab eval 'document.getElementById("problem")?.textContent || "ok"')"
   echo "  assets: $(tab eval 'window.__gota?.assetsLoaded ?? 0')"
+  echo "  textures: $(tab eval 'window.__gota?.texturesLoaded ?? 0')"
   echo "  webgl_error: $(tab eval 'document.getElementById("view")?.getContext("webgl2")?.getError()')"
   tab errors
 }
@@ -78,6 +79,7 @@ if [ "$#" -gt 0 ]; then
   done
 else
   capture_shot first-fold
+  capture_shot countdown
   capture_shot hazards
   capture_shot gravity-loop
   capture_shot course-desk
