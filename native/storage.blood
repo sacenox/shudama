@@ -4,25 +4,11 @@ priv const MAX_GHOST_SAMPLES: u32 = 3600
 priv const MAX_GHOST_FLOATS: u64 = 3600 * 7
 
 pub fn resolve_state_dir() -> str needs { std.sys.Env } {
-    match std.sys.Env.var("XDG_STATE_HOME") {
-        .Some(v) => {
-            let trimmed = v.trim()
-            if trimmed.len() > 0u64 {
-                return std.path.join(trimmed, "shudama")
-            }
-        }
-        .None => {}
+    let is_win = match std.os.target() {
+        .Windows => true
+        _ => false
     }
-    match std.sys.Env.var("HOME") {
-        .Some(v) => {
-            let trimmed = v.trim()
-            if trimmed.len() > 0u64 {
-                return std.path.join(trimmed, ".local/state/shudama")
-            }
-        }
-        .None => {}
-    }
-    ""
+    std.path.join(gota.native_host.resolve_state_base_dir(is_win), "shudama")
 }
 
 priv fn fmt_fixed(v: f32, decimals: u32) -> str {

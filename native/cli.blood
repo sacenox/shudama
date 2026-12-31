@@ -7,6 +7,7 @@ pub struct AppError {
 
 pub struct CliConfig {
     pub display: gota.window.DisplayBackend
+    pub display_mode: gota.window.DisplayMode
     pub audio: gota.audio_out.AudioBackend
     pub course: Option<u32>
     pub shot: u32
@@ -39,6 +40,7 @@ pub fn parse_shot_name(name: str) -> u32 fails { AppError } {
 
 pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.Overflow, gota.window.WindowError, gota.audio_out.AudioError } {
     let display = gota.window.DisplayBackend.Auto
+    let display_mode = gota.window.DisplayMode.Windowed
     let audio = gota.audio_out.AudioBackend.Auto
     let course: Option<u32> = .None
     let shot: u32 = 0u32
@@ -58,6 +60,18 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
             i += 1u64
         } else if a == "--display" && i + 1u64 < args.len {
             display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--windowed" {
+            display_mode = .Windowed
+            i += 1u64
+        } else if a == "--borderless" {
+            display_mode = .Borderless
+            i += 1u64
+        } else if a == "--fullscreen" {
+            display_mode = .Fullscreen
+            i += 1u64
+        } else if a == "--mode" && i + 1u64 < args.len {
+            display_mode = gota.window.DisplayMode.parse(args[i + 1u64])?
             i += 2u64
         } else if a == "--audio" && i + 1u64 < args.len {
             audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
@@ -112,6 +126,7 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
 
     CliConfig {
         display
+        display_mode
         audio
         course
         shot

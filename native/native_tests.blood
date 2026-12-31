@@ -1,8 +1,9 @@
 namespace shudama_native
 
 test "cli parses display audio course shot frames dump width height vsync" {
-    let args: [str; 17] = [
+    let args: [str; 18] = [
         "--display", "headless",
+        "--borderless",
         "--audio", "null",
         "--course", "3",
         "--shot", "first-fold",
@@ -14,6 +15,7 @@ test "cli parses display audio course shot frames dump width height vsync" {
     ]
     let cfg = try { parse_cli(args)? } catch { _ => { assert(false); return } }
     assert(cfg.display is .Headless)
+    assert(cfg.display_mode is .Borderless)
     assert(cfg.audio is .Null)
     assert(cfg.course is .Some(2u32))
     assert(cfg.shot == 1u32)
@@ -22,6 +24,10 @@ test "cli parses display audio course shot frames dump width height vsync" {
     assert(cfg.width == 1920u32)
     assert(cfg.height == 1080u32)
     assert(cfg.vsync)
+
+    let fs_args: [str; 2] = ["--mode", "fullscreen"]
+    let fs_cfg = try { parse_cli(fs_args)? } catch { _ => { assert(false); return } }
+    assert(fs_cfg.display_mode is .Fullscreen)
 }
 
 test "cli shot presets match all six web shots and reject unknown" {
@@ -77,9 +83,13 @@ test "key and button mapping match shudama web shell codes" {
     assert(map_mouse_button(gota.window.MOUSE_RIGHT) == 2u32)
 }
 
-test "xdg records and ghost round-trip in temp directory" {
+test "state records and ghost round-trip in temp directory" {
     provide { std.sys.Host } {
-        let dir = "/tmp/shudama-native-test-state"
+        let tmp = try { std.r#test.TempDir.with_prefix("shudama_native_state_")? } catch { std.sys.IoError { .. } => { assert(false); return } }
+        let dir = tmp.keep()
+        defer {
+            let _ = try std.sys.Fs.remove_tree(dir)
+        }
         let s1 = shudama.State.new()
         s1.sim.set_record(0u32, 17420u32, shudama.sim.MEDAL_GOLD)
         s1.sim.set_record(2u32, 24110u32, shudama.sim.MEDAL_CRIMSON)

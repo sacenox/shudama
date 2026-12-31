@@ -1,15 +1,10 @@
 namespace shudama_native
 
 priv fn parent_dir(path: str) -> str {
-    let parts = path.split("/")
-    if parts.len() <= 1u64 {
-        return ""
+    match (try std.path.parent(path)) {
+        .Ok(p) => p
+        .Err(_) => ""
     }
-    let dirs: Vec<str> = []
-    for i in 0u64..(parts.len() - 1u64) {
-        dirs.push(parts[i].clone())
-    }
-    std.text.join(dirs, "/")
 }
 
 priv fn fmt_f64_1(v: f64) -> str {
@@ -81,6 +76,7 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
         resizable: true
         vsync: cfg.vsync
         backend: cfg.display
+        display_mode: cfg.display_mode
     })?
     defer win.close()
 
@@ -370,7 +366,7 @@ pub fn main() -> u8 {
 
         if cfg.show_help {
             return try {
-                std.sys.Stdio.write_out("Usage: shudama-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--course 1..8] [--shot first-fold|gravity-loop|course-desk|medal-slip|hazards|countdown] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
+                std.sys.Stdio.write_out("Usage: shudama-native [--display auto|wayland|x11|win32|headless] [--windowed|--borderless|--fullscreen|--mode windowed|borderless|fullscreen] [--audio auto|pulse|alsa|wasapi|null] [--course 1..8] [--shot first-fold|gravity-loop|course-desk|medal-slip|hazards|countdown] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
                 0u8
             } catch {
                 std.sys.IoError { .. } => 1u8
