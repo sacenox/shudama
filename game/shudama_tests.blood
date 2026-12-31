@@ -1,27 +1,241 @@
 namespace shudama
 
-priv fn near(a: f32, b: f32) -> bool {
-    gota.math.absf(a - b) < 0.0005
+priv fn approx(a: f32, b: f32, eps: f32) -> bool {
+    gota.math.absf(a - b) <= eps
 }
 
-test "fixed 120hz accumulator steps marble position and rotation" {
-    let s = default_state()
-    s.vel = gota.math.vec3(2.4, 0.0, 0.0)
-    s.omega = gota.math.vec3(0.0, 0.0, -12.0)
-
-    let stepped = s.step(1.0 / 60.0, 1280, 720)
-    assert stepped == 2
-    assert s.ticks == 2
-    assert near(s.pos.x, 0.04)
-    assert near(s.pos.y, MARBLE_RADIUS)
-    assert s.rot.z < 0.0
+priv fn make_test_state() -> State {
+    let s = State {
+        sim: shudama.sim.SimWorld.new()
+        cam: pack_cam(gota.camera.ChaseOrbitCamera.new(gota.camera.DEFAULT_CHASE_ORBIT_CONFIG, 0.0))
+        input: gota.input.InputState.new()
+        ribbon: gota.vfx.RibbonTrail.new(0.08)
+        particles: gota.vfx.ParticlePool.new()
+        decals: gota.vfx.DecalPool.new()
+        audio: gota.audio.SoundQueue.new()
+        loops: gota.audio.LoopBank.new()
+        elapsed: 0.0
+        width: 1280
+        height: 720
+        uploaded: 0
+        decal_accum: 0.0
+        drag_orbit: false
+        last_ptr_x: 0.0
+        last_ptr_y: 0.0
+        frozen_shot: false
+    }
+    s.init()
+    s
 }
 
-test "input key toggles movement and jump mask cleanly" {
-    let s = default_state()
-    s.handle_key(87, 1)
-    s.handle_key(32, 1)
-    assert s.input_mask == 17
-    s.handle_key(87, 0)
-    assert s.input_mask == 16
+test "all three courses build valid bvh and rest on deck" {
+    let sim = shudama.sim.SimWorld.new()
+    for cid in 0u32..shudama.sim.COURSE_COUNT {
+        sim.load_course(cid, false)
+        assert(sim.bvh_tri_count >= 100)
+        assert(sim.course.gem_count == 8)
+        for _ in 0u32..120u32 {
+            let _ = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+        }
+        assert(sim.body.grounded)
+        assert(approx(sim.body.pos.y, 0.20, 0.02))
+    }
+}
+
+test "countdown locks position and emits ready set go" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, true)
+    assert(sim.mode() is .Countdown)
+    let saw_ready = false
+    let saw_set = false
+    let saw_go = false
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    for _ in 0u32..430u32 {
+        let ev = sim.step_tick(fwd, false, false, gota.physics.FIXED_DT)
+        if ev.countdown_cue == shudama.sim.CUE_READY { saw_ready = true }
+        if ev.countdown_cue == shudama.sim.CUE_SET { saw_set = true }
+        if ev.countdown_cue == shudama.sim.CUE_GO { saw_go = true }
+        if sim.mode() is .Countdown {
+            assert(approx(sim.body.pos.z, 0.0, 0.001))
+        }
+    }
+    assert(saw_ready)
+    assert(saw_set)
+    assert(saw_go)
+    assert(sim.mode() is .Playing)
+    assert(sim.body.pos.z < -0.05)
+}
+
+test "first fold boost chevron and ramp climb" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    let saw_boost = false
+    let max_y: f32 = 0.0
+    for _ in 0u32..240u32 {
+        let ev = sim.step_tick(fwd, false, false, gota.physics.FIXED_DT)
+        if ev.hit_boost { saw_boost = true }
+        if sim.body.pos.y > max_y { max_y = sim.body.pos.y }
+    }
+    assert(saw_boost)
+    assert(max_y > 1.8)
+    assert(sim.gems_collected >= 1)
+}
+
+test "bumper rebounds marble cleanly" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let bp = sim.course.bumpers[0].pos
+    sim.body.pos = gota.math.vec3(bp.x, bp.y + 0.35, bp.z + 0.95)
+    sim.body.prev_pos = sim.body.pos
+    sim.body.vel = gota.math.vec3(0.0, 0.0, -8.0)
+    let saw_bumper = false
+    for _ in 0u32..60u32 {
+        let ev = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+        if ev.hit_bumper { saw_bumper = true }
+    }
+    assert(saw_bumper)
+    assert(sim.body.vel.z > 5.0)
+}
+
+test "ink slalom slick hourglass powerups and moving platform" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(1, false)
+    assert(sim.platform_count == 1)
+
+    let p0 = sim.platforms[0].pos
+    for _ in 0u32..60u32 {
+        let _ = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    }
+    assert(sim.platforms[0].pos.dist(p0) > 0.2)
+    assert(sim.platforms[0].vel.len() > 0.1)
+
+    let hg_pos = sim.course.hourglasses[0].pos
+    sim.body.pos = hg_pos
+    sim.body.prev_pos = hg_pos
+    sim.body.vel = gota.math.ZERO
+    let t_before = sim.run_time
+    let ev_hg = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev_hg.picked_hourglass)
+    assert(sim.bonus_time_left > 4.9)
+    for _ in 0u32..120u32 {
+        let _ = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    }
+    assert(approx(sim.run_time, t_before, 0.02))
+
+    let sp_pos = sim.course.powerups[0].pos
+    sim.body.pos = sp_pos
+    sim.body.prev_pos = sp_pos
+    sim.body.vel = gota.math.ZERO
+    let ev_sp = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev_sp.picked_powerup)
+    assert(sim.held_powerup() is .PaperSpring)
+    let ev_use_sp = sim.step_tick(gota.math.ZERO, false, true, gota.physics.FIXED_DT)
+    assert(ev_use_sp.used_powerup)
+    assert(sim.body.vel.y > 18.0)
+
+    let cr_pos = sim.course.powerups[1].pos
+    sim.body.pos = cr_pos
+    sim.body.prev_pos = cr_pos
+    sim.body.vel = gota.math.ZERO
+    let ev_cr = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev_cr.picked_powerup)
+    assert(sim.held_powerup() is .OrigamiCrane)
+    let _ = sim.step_tick(gota.math.ZERO, false, true, gota.physics.FIXED_DT)
+    assert(sim.crane_timer > 4.9)
+    assert(approx(sim.body.gravity_mag, 5.0, 0.1))
+}
+
+test "gravity loop flips gravity frame and camera up" {
+    let s = make_test_state()
+    s.sim.load_course(2, false)
+    assert(s.sim.course.gravity_count == 4)
+
+    let g0 = s.sim.course.gravities[0]
+    s.sim.body.pos = g0.pos
+    s.sim.body.prev_pos = g0.pos
+    let ev0 = s.sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev0.flipped_gravity)
+    assert(approx(s.sim.gravity.up.z, 1.0, 0.01))
+    let cam = unpack_cam(s.cam)
+    cam.set_gravity_rot(s.sim.gravity.rot, false)
+    for _ in 0u32..40u32 {
+        cam.step(0.01, 10.0)
+    }
+    assert(approx(cam.up().z, 1.0, 0.05))
+
+    let g1 = s.sim.course.gravities[1]
+    s.sim.body.pos = g1.pos
+    s.sim.body.prev_pos = g1.pos
+    let ev1 = s.sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev1.flipped_gravity)
+    assert(approx(s.sim.gravity.up.y, -1.0, 0.01))
+}
+
+test "finish requires all gems and records gold medal" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    sim.run_time = 15.5
+    sim.body.pos = sim.course.finish_pos.add(gota.math.vec3(0.0, 0.4, 0.0))
+    sim.body.prev_pos = sim.body.pos
+    let ev_early = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(!ev_early.finished)
+    assert(sim.mode() is .Playing)
+
+    sim.gems_collected = sim.course.gem_count
+    sim.body.pos = sim.course.finish_pos.add(gota.math.vec3(0.0, 0.4, 0.0))
+    sim.body.prev_pos = sim.body.pos
+    let ev_fin = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev_fin.finished)
+    assert(sim.mode() is .Finish)
+    assert(sim.last_medal == shudama.sim.MEDAL_GOLD)
+    assert(sim.new_personal_best)
+    assert(sim.records_dirty)
+    assert(sim.records[0].medal == shudama.sim.MEDAL_GOLD)
+}
+
+test "oob freezes and respawns into countdown" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    sim.body.pos = gota.math.vec3(0.0, -15.0, 0.0)
+    sim.body.prev_pos = sim.body.pos
+    let ev = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    assert(ev.went_oob)
+    assert(sim.mode() is .OutOfBounds)
+    for _ in 0u32..250u32 {
+        let _ = sim.step_tick(gota.math.ZERO, false, false, gota.physics.FIXED_DT)
+    }
+    assert(sim.mode() is .Countdown)
+    assert(approx(sim.body.pos.x, 0.0, 0.01))
+    assert(approx(sim.body.pos.z, 0.0, 0.01))
+}
+
+test "rolling emits velocity pitched audio loops" {
+    let s = make_test_state()
+    s.sim.load_course(0, false)
+    s.input.on_scancode(gota.input.KEY_W, true)
+    let cmd = [0u32; 16384]
+    let data = [0.0f32; 65536]
+    let idx = [0u32; 16384]
+    for _ in 0u32..30u32 {
+        let _ = s.step(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    }
+    assert(s.sim.last_roll_speed > 1.0)
+    assert(s.loops.count >= 1)
+    assert(s.loops.voices[0].cue_id == shudama.sim.CUE_ROLL)
+    assert(s.loops.voices[0].gain > 0.05)
+    assert(s.loops.voices[0].pitch > 0.70)
+}
+
+test "shot presets emit valid render commands" {
+    let s = make_test_state()
+    let cmd = [0u32; 16384]
+    let data = [0.0f32; 65536]
+    let idx = [0u32; 16384]
+    for shot_id in 1u32..=4u32 {
+        s.apply_shot(shot_id)
+        let written = s.step(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+        assert(written > 10)
+        assert(written < 16384)
+    }
 }
