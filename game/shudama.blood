@@ -124,6 +124,34 @@ priv fn make_chase_cam() -> gota.camera.ChaseOrbitCamera {
     gota.camera.ChaseOrbitCamera.new(cfg, 0.0)
 }
 
+pub fn State.new() -> State {
+    let s = State {
+        sim: shudama.sim.SimWorld.new()
+        cam: gota.camera.EMPTY_CHASE_ORBIT_CAMERA
+        input: gota.input.InputState.new()
+        particles: gota.vfx.ParticlePool.new()
+        decals: gota.vfx.DecalPool.new()
+        ribbon: gota.vfx.RibbonTrail.new(0.13)
+        audio: gota.audio.SoundQueue.new()
+        loops: gota.audio.LoopBank.new()
+        elapsed: 0.0
+        width: 1280
+        height: 720
+        uploaded: 0
+        decal_accum: 0.0
+        splat_seq: 0
+        air_time: 0.0
+        drag_orbit: false
+        drag_moved: false
+        last_ptr_x: 0.0
+        last_ptr_y: 0.0
+        finish_hover: -1
+        frozen_shot: false
+    }
+    s.init()
+    s
+}
+
 pub fn State.init(mut s: State) {
     s.sim.init()
     s.cam = make_chase_cam()
@@ -629,7 +657,10 @@ pub fn State.step(
             let move_dir = fwd.scale(my).add(right.scale(mx))
             let want_jump = s.input.consume_jump() || (s.input.jump_held() && s.sim.body.grounded)
             let want_use = s.input.consume_use()
-            let ev = s.sim.step_tick(move_dir, fwd, want_jump, want_use, fixed_dt)
+            let ev = s.sim.step_tick(
+                shudama.sim.TickInput { move_dir, cam_fwd: fwd, jump_pressed: want_jump, use_powerup: want_use },
+                fixed_dt,
+            )
             handle_tick_events(mut s, ev)
             if (prev_mode is .OutOfBounds) && (s.sim.mode() is .Countdown) {
                 s.cam.reset(s.sim.course.start_yaw)

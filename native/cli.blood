@@ -1,0 +1,125 @@
+namespace shudama_native
+
+@derive(Show)
+pub struct AppError {
+    pub message: str
+}
+
+pub struct CliConfig {
+    pub display: gota.window.DisplayBackend
+    pub audio: gota.audio_out.AudioBackend
+    pub course: Option<u32>
+    pub shot: u32
+    pub frames: u64
+    pub dump_png: str
+    pub width: u32
+    pub height: u32
+    pub vsync: bool
+    pub show_help: bool
+}
+
+pub fn parse_shot_name(name: str) -> u32 fails { AppError } {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower == "first-fold" {
+        1u32
+    } else if lower == "gravity-loop" {
+        2u32
+    } else if lower == "course-desk" {
+        3u32
+    } else if lower == "medal-slip" {
+        4u32
+    } else if lower == "hazards" {
+        5u32
+    } else if lower == "countdown" {
+        6u32
+    } else {
+        fail AppError { message: "unknown shot '$name' (expected first-fold|gravity-loop|course-desk|medal-slip|hazards|countdown)" }
+    }
+}
+
+pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.Overflow, gota.window.WindowError, gota.audio_out.AudioError } {
+    let display = gota.window.DisplayBackend.Auto
+    let audio = gota.audio_out.AudioBackend.Auto
+    let course: Option<u32> = .None
+    let shot: u32 = 0u32
+    let frames: u64 = 0u64
+    let dump_png = ""
+    let width: u32 = 1280u32
+    let height: u32 = 720u32
+    let vsync = true
+    let vsync_set = false
+    let show_help = false
+
+    let i: u64 = 0u64
+    while i < args.len {
+        let a = args[i]
+        if a == "-h" || a == "--help" {
+            show_help = true
+            i += 1u64
+        } else if a == "--display" && i + 1u64 < args.len {
+            display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--audio" && i + 1u64 < args.len {
+            audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--course" && i + 1u64 < args.len {
+            let n = std.num.parse_u32(args[i + 1u64])?
+            if n < 1u32 || n > shudama.sim.COURSE_COUNT {
+                fail AppError { message: "course '$n' out of range (expected 1..${shudama.sim.COURSE_COUNT})" }
+            }
+            course = .Some(n - 1u32)
+            i += 2u64
+        } else if a == "--shot" && i + 1u64 < args.len {
+            shot = parse_shot_name(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--frames" && i + 1u64 < args.len {
+            frames = std.num.parse_u64(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--dump-png" && i + 1u64 < args.len {
+            dump_png = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--width" && i + 1u64 < args.len {
+            width = std.num.parse_u32(args[i + 1u64])?
+            if width == 0u32 {
+                fail AppError { message: "width must be positive" }
+            }
+            i += 2u64
+        } else if a == "--height" && i + 1u64 < args.len {
+            height = std.num.parse_u32(args[i + 1u64])?
+            if height == 0u32 {
+                fail AppError { message: "height must be positive" }
+            }
+            i += 2u64
+        } else if a == "--vsync" {
+            vsync = true
+            vsync_set = true
+            i += 1u64
+        } else if a == "--no-vsync" {
+            vsync = false
+            vsync_set = true
+            i += 1u64
+        } else {
+            fail AppError { message: "unknown or incomplete argument '$a'; pass --help for usage" }
+        }
+    }
+
+    if dump_png.len() > 0u64 && frames == 0u64 {
+        frames = 2u64
+    }
+    if frames > 0u64 && !vsync_set {
+        vsync = false
+    }
+
+    CliConfig {
+        display
+        audio
+        course
+        shot
+        frames
+        dump_png: move dump_png
+        width
+        height
+        vsync
+        show_help
+    }
+}

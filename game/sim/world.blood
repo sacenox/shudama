@@ -505,14 +505,23 @@ priv fn finish_trigger_hit(finish_pos: gota.math.Vec3, prev_pos: gota.math.Vec3,
     seg_hits_aabb(prev_pos, pos, bounds)
 }
 
+@derive(Copy)
+pub struct TickInput {
+    pub move_dir: gota.math.Vec3 = gota.math.ZERO
+    pub cam_fwd: gota.math.Vec3 = gota.math.vec3(0.0, 0.0, -1.0)
+    pub jump_pressed: bool = false
+    pub use_powerup: bool = false
+}
+
 pub fn SimWorld.step_tick(
     mut w: SimWorld,
-    move_dir: gota.math.Vec3,
-    cam_fwd: gota.math.Vec3,
-    jump_pressed: bool,
-    use_powerup: bool,
+    input: TickInput,
     dt: f32,
 ) -> TickEvents {
+    let move_dir = input.move_dir
+    let cam_fwd = input.cam_fwd
+    let jump_pressed = input.jump_pressed
+    let use_powerup = input.use_powerup
     let ev = EMPTY_TICK_EVENTS
     w.sim_time += dt
 

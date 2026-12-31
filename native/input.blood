@@ -1,0 +1,173 @@
+namespace shudama_native
+
+pub fn map_key_code(keycode: u32) -> u32 {
+    if keycode == gota.window.KEY_UP { 256u32 }
+    else if keycode == gota.window.KEY_DOWN { 257u32 }
+    else if keycode == gota.window.KEY_LEFT { 258u32 }
+    else if keycode == gota.window.KEY_RIGHT { 259u32 }
+    else if keycode == gota.window.KEY_RETURN { 260u32 }
+    else if keycode == gota.window.KEY_ESCAPE { 261u32 }
+    else if keycode == gota.window.KEY_TAB { 262u32 }
+    else if keycode == gota.window.KEY_BACKSPACE { 263u32 }
+    else if keycode >= 32u32 && keycode <= 126u32 { keycode }
+    else { 0u32 }
+}
+
+pub fn map_mouse_button(button: u32) -> u32 {
+    if button == gota.window.MOUSE_RIGHT { 2u32 }
+    else if button == gota.window.MOUSE_MIDDLE { 1u32 }
+    else { 0u32 }
+}
+
+@derive(Copy)
+pub struct NativeInput {
+    pub mouse_x: f32
+    pub mouse_y: f32
+    pub captured: bool
+    pub focused: bool
+    pub manual_unlock: bool
+    pub close_requested: bool
+    pub resized: bool
+    pub fb_width: u32
+    pub fb_height: u32
+}
+
+pub fn NativeInput.new(width: u32, height: u32) -> NativeInput {
+    NativeInput {
+        mouse_x: width.to_f32() * 0.5f32
+        mouse_y: height.to_f32() * 0.5f32
+        captured: false
+        focused: true
+        manual_unlock: false
+        close_requested: false
+        resized: false
+        fb_width: width
+        fb_height: height
+    }
+}
+
+priv fn state_wants_pointer_lock(state: shudama.State) -> bool {
+    match state.sim.mode() {
+        .Countdown => true
+        .Playing => true
+        .OutOfBounds => true
+        _ => false
+    }
+}
+
+pub fn NativeInput.apply_events(
+    mut inp: NativeInput,
+    events: [gota.window.Event],
+    mut state: shudama.State,
+    mut win: gota.window.Window,
+    allow_capture: bool,
+) needs { std.Unsafe, gota.window.WindowSys } {
+    inp.resized = false
+    for i in 0u64..events.len {
+        match events[i] {
+            gota.window.Event.CloseRequested => {
+                inp.close_requested = true
+            }
+            gota.window.Event.Resize { fb_width, fb_height, .. } => {
+                if fb_width > 0u32 && fb_height > 0u32 {
+                    inp.fb_width = fb_width
+                    inp.fb_height = fb_height
+                    inp.resized = true
+                }
+            }
+            gota.window.Event.KeyDown { keycode, mods, .. } => {
+                if state.frozen_shot { continue }
+                if (mods & (gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER)) != 0u32 {
+                    continue
+                }
+                if keycode == gota.window.KEY_TAB && state_wants_pointer_lock(state) {
+                    inp.manual_unlock = !inp.manual_unlock
+                    continue
+                }
+                if keycode == gota.window.KEY_ESCAPE && (state.sim.mode() is .CourseDesk) {
+                    inp.close_requested = true
+                    continue
+                }
+                let mask = gota.native_host.map_keysym_to_mask(keycode)
+                if mask != 0u32 {
+                    state.input.on_scancode(mask, true)
+                }
+                let code = map_key_code(keycode)
+                if code != 0u32 {
+                    state.handle_key(code, mods, 1u32, 0u32)
+                }
+            }
+            gota.window.Event.KeyUp { keycode, mods, .. } => {
+                if state.frozen_shot { continue }
+                let mask = gota.native_host.map_keysym_to_mask(keycode)
+                if mask != 0u32 {
+                    state.input.on_scancode(mask, false)
+                }
+                let code = map_key_code(keycode)
+                if code != 0u32 {
+                    state.handle_key(code, mods, 0u32, 0u32)
+                }
+            }
+            gota.window.Event.MouseMove { x, y } => {
+                inp.mouse_x = x
+                inp.mouse_y = y
+                if !inp.captured && !state.frozen_shot {
+                    state.handle_pointer(1u32, x, y, 0u32, 0.0f32)
+                }
+            }
+            gota.window.Event.MouseDelta { dx, dy } => {
+                if inp.captured && !state.frozen_shot {
+                    state.input.on_look(dx, dy)
+                }
+            }
+            gota.window.Event.MouseButton { button, down } => {
+                if state.frozen_shot { continue }
+                let just_locked = false
+                if down && button == gota.window.MOUSE_LEFT && !inp.captured && allow_capture && state_wants_pointer_lock(state) {
+                    inp.captured = true
+                    inp.manual_unlock = false
+                    win.set_mouse_mode(.Captured)
+                    state.input.pointer_locked = true
+                    just_locked = true
+                }
+                if !just_locked {
+                    let kind: u32 = if down { 2u32 } else { 3u32 }
+                    state.handle_pointer(kind, inp.mouse_x, inp.mouse_y, map_mouse_button(button), 0.0f32)
+                }
+            }
+            gota.window.Event.MouseWheel { dy, .. } => {
+                if state.frozen_shot { continue }
+                shudama.State.handle_pointer(mut state, 4u32, inp.mouse_x, inp.mouse_y, 0u32, -dy * 120.0f32)
+            }
+            gota.window.Event.Focus { focused } => {
+                inp.focused = focused
+                if !focused {
+                    state.input.clear_all()
+                    if inp.captured {
+                        inp.captured = false
+                        win.set_mouse_mode(.Visible)
+                        state.input.pointer_locked = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn NativeInput.sync_pointer_lock(
+    mut inp: NativeInput,
+    mut state: shudama.State,
+    mut win: gota.window.Window,
+    allow_capture: bool,
+) needs { std.Unsafe, gota.window.WindowSys } {
+    let wants = state_wants_pointer_lock(state)
+    if !wants {
+        inp.manual_unlock = false
+    }
+    let target = allow_capture && inp.focused && !inp.manual_unlock && wants
+    if target != inp.captured {
+        inp.captured = target
+        win.set_mouse_mode(if target { .Captured } else { .Visible })
+    }
+    state.input.pointer_locked = inp.captured
+}

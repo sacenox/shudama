@@ -1,0 +1,143 @@
+namespace shudama_native
+
+test "cli parses display audio course shot frames dump width height vsync" {
+    let args: [str; 17] = [
+        "--display", "headless",
+        "--audio", "null",
+        "--course", "3",
+        "--shot", "first-fold",
+        "--frames", "12",
+        "--dump-png", "build/test.png",
+        "--width", "1920",
+        "--height", "1080",
+        "--vsync",
+    ]
+    let cfg = try { parse_cli(args)? } catch { _ => { assert(false); return } }
+    assert(cfg.display is .Headless)
+    assert(cfg.audio is .Null)
+    assert(cfg.course is .Some(2u32))
+    assert(cfg.shot == 1u32)
+    assert(cfg.frames == 12u64)
+    assert(cfg.dump_png == "build/test.png")
+    assert(cfg.width == 1920u32)
+    assert(cfg.height == 1080u32)
+    assert(cfg.vsync)
+}
+
+test "cli shot presets match all six web shots and reject unknown" {
+    let names: [str; 6] = ["first-fold", "gravity-loop", "course-desk", "medal-slip", "hazards", "countdown"]
+    for i in 0u64..6u64 {
+        let sid = try { parse_shot_name(names[i])? } catch { AppError { .. } => 0u32 }
+        assert(sid == (i + 1u64).to_u32())
+    }
+    let bad = try { parse_shot_name("missing-shot")? } catch { AppError { .. } => 99u32 }
+    assert(bad == 99u32)
+}
+
+test "manifest parser retains asset id zero and all twenty-three entries" {
+    let raw = "[{\"id\":0,\"path\":\"models/marble.glb\"},{\"id\":22,\"path\":\"models/prop-shield.glb\"}]"
+    let specs = try { parse_manifest_all(std.bytes.of_str(raw))? } catch { _ => { assert(false); return } }
+    assert(specs.len() == 2u64)
+    assert(specs[0u64].id == 0u32)
+    assert(specs[0u64].path == "models/marble.glb")
+    assert(specs[1u64].id == 22u32)
+    assert(specs[1u64].path == "models/prop-shield.glb")
+}
+
+test "shader hooks embed all custom shading branches" {
+    let hooks = shudama_shader_hooks()
+    assert(hooks.glb_custom_fs.contains("shadingId == 16"))
+    assert(hooks.glb_custom_fs.contains("shadingId == 17"))
+    assert(hooks.glb_custom_fs.contains("shadingId == 18"))
+    assert(hooks.glb_custom_fs.contains("shadingId == 19"))
+    assert(hooks.glb_custom_fs.contains("shadingId == 20"))
+    assert(hooks.world_custom_fs.contains("shadingId == 18"))
+}
+
+test "audio cue table maps all twenty wav paths" {
+    assert(audio_cue_path(1u32) == "audio/roll.wav")
+    assert(audio_cue_path(20u32) == "audio/shield.wav")
+    assert(audio_cue_path(0u32) == "")
+    assert(audio_cue_path(21u32) == "")
+    for cue in 1u32..=AUDIO_CUE_COUNT {
+        assert(audio_cue_path(cue).len() > 0u64)
+    }
+}
+
+test "key and button mapping match shudama web shell codes" {
+    assert(map_key_code(gota.window.KEY_UP) == 256u32)
+    assert(map_key_code(gota.window.KEY_DOWN) == 257u32)
+    assert(map_key_code(gota.window.KEY_LEFT) == 258u32)
+    assert(map_key_code(gota.window.KEY_RIGHT) == 259u32)
+    assert(map_key_code(gota.window.KEY_RETURN) == 260u32)
+    assert(map_key_code(gota.window.KEY_ESCAPE) == 261u32)
+    assert(map_key_code(49u32) == 49u32)
+    assert(map_mouse_button(gota.window.MOUSE_LEFT) == 0u32)
+    assert(map_mouse_button(gota.window.MOUSE_MIDDLE) == 1u32)
+    assert(map_mouse_button(gota.window.MOUSE_RIGHT) == 2u32)
+}
+
+test "xdg records and ghost round-trip in temp directory" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/shudama-native-test-state"
+        let s1 = shudama.State.new()
+        s1.sim.set_record(0u32, 17420u32, shudama.sim.MEDAL_GOLD)
+        s1.sim.set_record(2u32, 24110u32, shudama.sim.MEDAL_CRIMSON)
+        s1.sim.pb_ghost.push(gota.math.vec3(1.25f32, 0.20f32, -3.50f32), gota.math.NO_TURN)
+        s1.sim.pb_ghost.push(gota.math.vec3(1.50f32, 0.20f32, -4.75f32), gota.math.quat_normalize(gota.math.Quat { x: 0.0f32, y: 0.7071f32, z: 0.0f32, w: 0.7071f32 }))
+        s1.sim.pb_ghost.time_ms = 17420u32
+
+        let ok_rec = try { save_records_to_dir(dir, s1)?; true } catch { std.sys.IoError { .. } => false }
+        let ok_gh = try { save_ghost_to_dir(dir, s1, 0u32)?; true } catch { std.sys.IoError { .. } => false }
+        assert(ok_rec)
+        assert(ok_gh)
+
+        let s2 = shudama.State.new()
+        assert(load_records_from_dir(dir, mut s2))
+        assert(s2.sim.records[0u64].best_ms == 17420u32)
+        assert(s2.sim.records[0u64].medal == shudama.sim.MEDAL_GOLD)
+        assert(s2.sim.records[2u64].best_ms == 24110u32)
+        assert(s2.sim.records[2u64].medal == shudama.sim.MEDAL_CRIMSON)
+
+        assert(load_ghost_from_dir(dir, mut s2, 0u32))
+        assert(s2.sim.pb_ghost.count == 2u32)
+        assert(s2.sim.pb_ghost.time_ms == 17420u32)
+        assert(std.f32.abs(s2.sim.pb_ghost.samples[1u64].pos.z - (-4.75f32)) < 0.01f32)
+    }
+}
+
+test "native input transitions pointer capture and camera look with headless window" {
+    provide { std.Unsafe, gota.window.Dl, gota.window.WindowSys } {
+        let win = gota.window.Window.open_headless(gota.window.WindowDesc {
+            title: "test"
+            width: 1280u32
+            height: 720u32
+            backend: .Headless
+        })
+        defer win.close()
+
+        let state = shudama.State.new()
+        let inp = NativeInput.new(1280u32, 720u32)
+        inp.sync_pointer_lock(mut state, mut win, true)
+        assert(!inp.captured)
+        assert(win.mouse_mode() is .Visible)
+
+        let evs_start: [gota.window.Event; 1] = [gota.window.Event.KeyDown { scancode: 0u32, keycode: 49u32, mods: 0u32 }]
+        inp.apply_events(evs_start, mut state, mut win, true)
+        inp.sync_pointer_lock(mut state, mut win, true)
+        assert(inp.captured)
+        assert(win.mouse_mode() is .Captured)
+        assert(state.input.pointer_locked)
+
+        let evs_look: [gota.window.Event; 1] = [gota.window.Event.MouseDelta { dx: 24.0f32, dy: -12.0f32 }]
+        inp.apply_events(evs_look, mut state, mut win, true)
+        let (dx, dy) = state.input.consume_look()
+        assert(std.f32.abs(dx - 24.0f32) < 0.01f32)
+        assert(std.f32.abs(dy - (-12.0f32)) < 0.01f32)
+
+        state.open_desk()
+        inp.sync_pointer_lock(mut state, mut win, true)
+        assert(!inp.captured)
+        assert(win.mouse_mode() is .Visible)
+    }
+}

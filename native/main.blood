@@ -1,0 +1,413 @@
+namespace shudama_native
+
+priv fn parent_dir(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() <= 1u64 {
+        return ""
+    }
+    let dirs: Vec<str> = []
+    for i in 0u64..(parts.len() - 1u64) {
+        dirs.push(parts[i].clone())
+    }
+    std.text.join(dirs, "/")
+}
+
+priv fn fmt_f64_1(v: f64) -> str {
+    let scaled = std.f64.round(v * 10.0).to_u64()
+    let whole = scaled / 10u64
+    let frac = scaled % 10u64
+    "$whole.$frac"
+}
+
+@derive(Copy)
+priv struct OffscreenTarget {
+    pub fbo: u32
+    pub color_tex: u32
+    pub depth_tex: u32
+}
+
+priv fn create_offscreen_target(gl: gota.gl.Gl, w: u32, h: u32) -> OffscreenTarget needs { std.Unsafe, gota.gl.GlSys } {
+    let fbo = gl.create_framebuffer()
+    let color_tex = gl.create_texture()
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, color_tex)
+    gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, gota.gl.GL_RGBA8.to_i32(), w.to_i32(), h.to_i32(), 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .None)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MIN_FILTER, gota.gl.GL_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MAG_FILTER, gota.gl.GL_LINEAR)
+
+    let depth_tex = gl.create_texture()
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, depth_tex)
+    gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, gota.gl.GL_DEPTH_COMPONENT24.to_i32(), w.to_i32(), h.to_i32(), 0, gota.gl.GL_DEPTH_COMPONENT, gota.gl.GL_UNSIGNED_INT, .None)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MIN_FILTER, gota.gl.GL_NEAREST)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MAG_FILTER, gota.gl.GL_NEAREST)
+
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, fbo)
+    gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_2D, color_tex, 0)
+    gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_DEPTH_ATTACHMENT, gota.gl.GL_TEXTURE_2D, depth_tex, 0)
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, 0u32)
+
+    OffscreenTarget { fbo, color_tex, depth_tex }
+}
+
+priv fn destroy_offscreen_target(gl: gota.gl.Gl, target: OffscreenTarget) needs { std.Unsafe, gota.gl.GlSys } {
+    if target.fbo != 0u32 {
+        gl.delete_framebuffer(target.fbo)
+        gl.delete_texture(target.color_tex)
+        gl.delete_texture(target.depth_tex)
+    }
+}
+
+priv fn run_app(cfg: CliConfig) -> u8 needs {
+    std.Unsafe,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Stdio,
+    std.tasks.Tasks,
+    gota.window.Dl,
+    gota.window.WindowSys,
+    gota.gl.GlSys,
+    gota.audio_out.AudioSys,
+} fails {
+    gota.window.WindowError,
+    gota.gl.GlError,
+    gota.audio_out.AudioError,
+    gota.gltf.GltfError,
+    gota.native_host.HostError,
+    std.sys.IoError,
+} {
+    let win = gota.window.Window.open(gota.window.WindowDesc {
+        title: "Shudama"
+        width: cfg.width
+        height: cfg.height
+        resizable: true
+        vsync: cfg.vsync
+        backend: cfg.display
+    })?
+    defer win.close()
+
+    let ctx = gota.gl.GlContext.create(win.native_surface(), win.fb_width(), win.fb_height(), cfg.vsync)?
+    defer ctx.destroy()
+
+    let r3d = gota.native_host.Renderer3D.create_with_shaders(
+        ctx.gl,
+        win.fb_width(),
+        win.fb_height(),
+        shudama_shader_hooks(),
+    )?
+    defer r3d.destroy(ctx.gl)
+
+    let web_dir = resolve_web_dir()?
+    let asset_count = load_all_assets(mut r3d, ctx.gl, web_dir)?
+    let tex_count = load_all_textures(mut r3d, ctx.gl, web_dir)?
+    let audio_clips = decode_all_audio(web_dir)?
+    let cue_count = audio_clips.len().to_u32()
+
+    let offscreen = if !ctx.has_surface() {
+        create_offscreen_target(ctx.gl, win.fb_width(), win.fb_height())
+    } else {
+        OffscreenTarget { fbo: 0u32, color_tex: 0u32, depth_tex: 0u32 }
+    }
+    defer destroy_offscreen_target(ctx.gl, offscreen)
+
+    let info = ctx.gl.renderer_info()
+    let backend_name = win.backend().name()
+    let audio_req = cfg.audio.name()
+    std.sys.Stdio.write_out("Backend: $backend_name (${win.fb_width()}x${win.fb_height()}, vsync=${cfg.vsync}, audio=$audio_req, glbs=$asset_count, textures=$tex_count)\n")?
+    std.sys.Stdio.write_out("GPU Renderer: ${info.renderer}\n")?
+    std.sys.Stdio.write_out("GL Version: ${info.version}\n")?
+
+    let ch = std.sync.Channel.unbounded<gota.audio_out.AudioCmd>()
+    let tx = ch.sink()
+    let audio_rep = gota.audio_out.AudioWorkerReport { backend: .Null, frames_mixed: 0u64 }
+
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+    let events: Vec<gota.window.Event> = []
+
+    let state = shudama.State.new()
+    let state_dir = resolve_state_dir()
+    let last_ghost_course: i32 = -1
+    if cfg.shot == 0u32 {
+        let _ = load_records_from_dir(state_dir, mut state)
+    }
+
+    if cfg.shot > 0u32 {
+        state.apply_shot(cfg.shot)
+    } else {
+        match cfg.course {
+            .Some(cid) => {
+                state.start_course(cid)
+                let _ = load_ghost_from_dir(state_dir, mut state, cid)
+                last_ghost_course = cid.to_i32()
+            }
+            .None => {}
+        }
+    }
+
+    let inp = NativeInput.new(win.fb_width(), win.fb_height())
+    let allow_capture = cfg.frames == 0u64 && cfg.shot == 0u32
+    let rendered: u64 = 0u64
+    let start_ns = std.perf.now_ns()
+    let render_end_ns = start_ns
+    let last_ns = start_ns
+    let audio_cfg = gota.audio_out.AudioConfig {
+        app_name: "shudama"
+        stream_name: "gameplay"
+        backend: cfg.audio
+    }
+
+    let loop_err: Option<gota.gl.GlError> = .None
+    let io_err: Option<std.sys.IoError> = .None
+
+    std.sync.Channel.with_receiver(ch) { rx =>
+        scope {
+            let worker = fork { gota.audio_out.run_audio_worker(audio_cfg, rx) }
+            let n_clips = audio_clips.len()
+            for ci in 0u64..n_clips {
+                let c = std.Vec.replace<gota.audio_out.AudioClip>(
+                    mut audio_clips,
+                    ci,
+                    gota.audio_out.AudioClip { sample_rate: gota.audio_out.DEFAULT_SAMPLE_RATE, samples: [] },
+                ) ?? gota.audio_out.AudioClip { sample_rate: gota.audio_out.DEFAULT_SAMPLE_RATE, samples: [] }
+                let _ = tx.send(gota.audio_out.AudioCmd.LoadClip { cue_id: (ci + 1u64).to_u32(), clip: move c })
+            }
+
+            while !win.should_close() {
+                events.clear()
+                win.poll_events(mut events)
+                inp.apply_events(events.view_of(), mut state, mut win, allow_capture)
+
+                if inp.close_requested || win.should_close() {
+                    win.request_close()
+                    break
+                }
+                if inp.resized {
+                    let rz = try ctx.resize_surface(inp.fb_width, inp.fb_height)
+                    match move rz {
+                        .Err(e) => {
+                            loop_err = .Some(move e)
+                            break
+                        }
+                        .Ok(_) => {
+                            r3d.resize(ctx.gl, inp.fb_width, inp.fb_height)
+                            if offscreen.fbo != 0u32 {
+                                destroy_offscreen_target(ctx.gl, offscreen)
+                                offscreen = create_offscreen_target(ctx.gl, inp.fb_width, inp.fb_height)
+                            }
+                        }
+                    }
+                }
+
+                let now_ns = std.perf.now_ns()
+                let dt: f32 = if cfg.frames > 0u64 {
+                    0.0166667f32
+                } else {
+                    std.f32.clamp(((now_ns - last_ns).to_f64() / 1_000_000_000.0).to_f32(), 0.001f32, 0.05f32)
+                }
+                last_ns = now_ns
+
+                let cmd_len = state.step(
+                    dt,
+                    r3d.width,
+                    r3d.height,
+                    mut cmd.slice_mut(0u64, cmd.len()),
+                    mut data.slice_mut(0u64, data.len()),
+                    mut idx.slice_mut(0u64, idx.len()),
+                ).to_u64()
+
+                inp.sync_pointer_lock(mut state, mut win, allow_capture)
+
+                if cfg.shot == 0u32 {
+                    if state.sim.records_dirty {
+                        let sr: Result<(), std.sys.IoError> = try { save_records_to_dir(state_dir, state)? }
+                        match move sr {
+                            .Err(e) => {
+                                io_err = .Some(move e)
+                                break
+                            }
+                            .Ok(_) => {
+                                state.sim.records_dirty = false
+                            }
+                        }
+                    }
+                    if state.sim.ghost_dirty {
+                        let cid = state.sim.course_id
+                        let sg: Result<(), std.sys.IoError> = try { save_ghost_to_dir(state_dir, state, cid)? }
+                        match move sg {
+                            .Err(e) => {
+                                io_err = .Some(move e)
+                                break
+                            }
+                            .Ok(_) => {
+                                last_ghost_course = cid.to_i32()
+                                state.sim.ghost_dirty = false
+                            }
+                        }
+                    }
+                    if state.sim.mode_id != 0u32 && !state.frozen_shot {
+                        let cid = state.sim.course_id
+                        if cid.to_i32() != last_ghost_course {
+                            let _ = load_ghost_from_dir(state_dir, mut state, cid)
+                            last_ghost_course = cid.to_i32()
+                        }
+                    }
+                }
+
+                r3d.execute_with_audio(
+                    ctx.gl,
+                    cmd.view_of(),
+                    cmd_len,
+                    data.view_of(),
+                    data.len(),
+                    idx.view_of(),
+                    offscreen.fbo,
+                    tx,
+                )
+
+                rendered += 1u64
+                let is_final = cfg.frames > 0u64 && rendered >= cfg.frames
+                if is_final {
+                    render_end_ns = std.perf.now_ns()
+                }
+                if is_final && cfg.dump_png.len() > 0u64 {
+                    ctx.gl.finish()
+                    ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, offscreen.fbo)
+                    let pixels = ctx.gl.read_pixels_rgba(0, 0, r3d.width, r3d.height)
+                    let png = gota.native_host.encode_rgba_png_flipped(r3d.width, r3d.height, pixels.view_of())
+                    let dir = parent_dir(cfg.dump_png)
+                    let wr: Result<(), std.sys.IoError> = try {
+                        if dir.len() > 0u64 { std.sys.Fs.make_dir_all(dir)? }
+                        std.sys.Fs.write(cfg.dump_png, png)?
+                    }
+                    match move wr {
+                        .Err(e) => {
+                            io_err = .Some(move e)
+                            break
+                        }
+                        .Ok(_) => {}
+                    }
+                }
+
+                let sw = try ctx.swap_buffers()
+                match move sw {
+                    .Err(e) => {
+                        loop_err = .Some(move e)
+                        break
+                    }
+                    .Ok(_) => {}
+                }
+
+                if is_final {
+                    break
+                }
+            }
+
+            let _ = tx.send(gota.audio_out.AudioCmd.Stop)
+            std.sync.Sink.close(tx)
+            audio_rep = std.tasks.Task.join_ok(move worker)
+        }
+    }
+    std.sync.Sink.release(move tx)
+    std.sync.Channel.release(move ch)
+
+    match move loop_err {
+        .Some(e) => fail e
+        .None => {}
+    }
+    match move io_err {
+        .Some(e) => fail e
+        .None => {}
+    }
+
+    let end_ns = if render_end_ns > start_ns { render_end_ns } else { std.perf.now_ns() }
+    let elapsed_ns = end_ns - start_ns
+    let secs = if elapsed_ns > 0u64 { elapsed_ns.to_f64() / 1_000_000_000.0 } else { 0.000001 }
+    let fps = rendered.to_f64() / secs
+    if cfg.dump_png.len() > 0u64 {
+        std.sys.Stdio.write_out("Saved PNG: ${cfg.dump_png} (${r3d.width}x${r3d.height})\n")?
+    }
+    std.sys.Stdio.write_out("Audio worker: ${audio_rep.backend.name()} (cues=$cue_count, ${audio_rep.frames_mixed} frames mixed)\n")?
+    std.sys.Stdio.write_out("Rendered $rendered frames in ${fmt_f64_1(secs * 1000.0)} ms (${fmt_f64_1(fps)} FPS)\n")?
+    ctx.gl.check_error("shutdown")?
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe, std.tasks.PoolTasks, gota.window.Dl, gota.window.WindowSys, gota.gl.GlSys, gota.audio_out.AudioSys } {
+        let args = std.os.args()
+        let cfg = try { parse_cli(args.view_of())? } catch {
+            AppError { message } => {
+                std.sys.Stdio.eprintln("shudama-native: $message")
+                return 2u8
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("shudama-native: malformed numeric argument")
+                return 2u8
+            }
+            std.Overflow {} => {
+                std.sys.Stdio.eprintln("shudama-native: numeric argument overflow")
+                return 2u8
+            }
+            gota.window.WindowError.UnsupportedBackend { name } => {
+                std.sys.Stdio.eprintln("shudama-native: unsupported display backend '$name'")
+                return 2u8
+            }
+            gota.audio_out.AudioError.UnsupportedBackend { name } => {
+                std.sys.Stdio.eprintln("shudama-native: unsupported audio backend '$name'")
+                return 2u8
+            }
+            gota.window.WindowError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("shudama-native: $name: $detail"); return 1u8 }
+            gota.window.WindowError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("shudama-native: $library missing $symbol"); return 1u8 }
+            gota.window.WindowError.DisplayConnectFailed { backend, detail } => { std.sys.Stdio.eprintln("shudama-native: $backend: $detail"); return 1u8 }
+            gota.window.WindowError.WindowCreateFailed { backend, detail } => { std.sys.Stdio.eprintln("shudama-native: $backend: $detail"); return 1u8 }
+            gota.window.WindowError.InvalidState { detail } => { std.sys.Stdio.eprintln("shudama-native: $detail"); return 1u8 }
+            gota.audio_out.AudioError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("shudama-native: $name: $detail"); return 1u8 }
+            gota.audio_out.AudioError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("shudama-native: $library missing $symbol"); return 1u8 }
+            gota.audio_out.AudioError.DeviceOpenFailed { backend, detail } => { std.sys.Stdio.eprintln("shudama-native: $backend: $detail"); return 1u8 }
+            gota.audio_out.AudioError.MalformedWav { detail } => { std.sys.Stdio.eprintln("shudama-native: WAV $detail"); return 1u8 }
+            gota.audio_out.AudioError.InvalidState { detail } => { std.sys.Stdio.eprintln("shudama-native: $detail"); return 1u8 }
+        }
+
+        if cfg.show_help {
+            return try {
+                std.sys.Stdio.write_out("Usage: shudama-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--course 1..8] [--shot first-fold|gravity-loop|course-desk|medal-slip|hazards|countdown] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
+                0u8
+            } catch {
+                std.sys.IoError { .. } => 1u8
+            }
+        }
+
+        try {
+            run_app(cfg)?
+        } catch {
+            gota.window.WindowError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("shudama-native: $name: $detail"); 1u8 }
+            gota.window.WindowError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("shudama-native: $library missing $symbol"); 1u8 }
+            gota.window.WindowError.DisplayConnectFailed { backend, detail } => { std.sys.Stdio.eprintln("shudama-native: $backend: $detail"); 1u8 }
+            gota.window.WindowError.WindowCreateFailed { backend, detail } => { std.sys.Stdio.eprintln("shudama-native: $backend: $detail"); 1u8 }
+            gota.window.WindowError.UnsupportedBackend { name } => { std.sys.Stdio.eprintln("shudama-native: unsupported display '$name'"); 1u8 }
+            gota.window.WindowError.InvalidState { detail } => { std.sys.Stdio.eprintln("shudama-native: $detail"); 1u8 }
+            gota.gl.GlError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("shudama-native: $name: $detail"); 1u8 }
+            gota.gl.GlError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("shudama-native: $library missing $symbol"); 1u8 }
+            gota.gl.GlError.EglFailed { step, code } => { std.sys.Stdio.eprintln("shudama-native: EGL $step ($code)"); 1u8 }
+            gota.gl.GlError.ShaderCompileFailed { stage, log } => { std.sys.Stdio.eprintln("shudama-native: $stage shader:\n$log"); 1u8 }
+            gota.gl.GlError.ProgramLinkFailed { log } => { std.sys.Stdio.eprintln("shudama-native: link:\n$log"); 1u8 }
+            gota.gl.GlError.FramebufferIncomplete { status } => { std.sys.Stdio.eprintln("shudama-native: FBO incomplete ($status)"); 1u8 }
+            gota.gl.GlError.GlRuntimeError { label, code } => { std.sys.Stdio.eprintln("shudama-native: GL $label ($code)"); 1u8 }
+            gota.gl.GlError.InvalidState { detail } => { std.sys.Stdio.eprintln("shudama-native: $detail"); 1u8 }
+            gota.audio_out.AudioError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("shudama-native: $name: $detail"); 1u8 }
+            gota.audio_out.AudioError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("shudama-native: $library missing $symbol"); 1u8 }
+            gota.audio_out.AudioError.DeviceOpenFailed { backend, detail } => { std.sys.Stdio.eprintln("shudama-native: $backend: $detail"); 1u8 }
+            gota.audio_out.AudioError.UnsupportedBackend { name } => { std.sys.Stdio.eprintln("shudama-native: unsupported audio '$name'"); 1u8 }
+            gota.audio_out.AudioError.MalformedWav { detail } => { std.sys.Stdio.eprintln("shudama-native: WAV $detail"); 1u8 }
+            gota.audio_out.AudioError.InvalidState { detail } => { std.sys.Stdio.eprintln("shudama-native: $detail"); 1u8 }
+            gota.gltf.GltfError.MalformedGlb { detail } => { std.sys.Stdio.eprintln("shudama-native: GLB $detail"); 1u8 }
+            gota.gltf.GltfError.MalformedJson { detail } => { std.sys.Stdio.eprintln("shudama-native: glTF JSON $detail"); 1u8 }
+            gota.gltf.GltfError.UnsupportedFeature { detail } => { std.sys.Stdio.eprintln("shudama-native: glTF unsupported $detail"); 1u8 }
+            gota.native_host.HostError.MalformedPng { detail } => { std.sys.Stdio.eprintln("shudama-native: PNG $detail"); 1u8 }
+            gota.native_host.HostError.MalformedJpeg { detail } => { std.sys.Stdio.eprintln("shudama-native: JPEG $detail"); 1u8 }
+            gota.native_host.HostError.InvalidTextureSlot { tex_id } => { std.sys.Stdio.eprintln("shudama-native: bad texture slot $tex_id"); 1u8 }
+            gota.native_host.HostError.Gl { detail } => { std.sys.Stdio.eprintln("shudama-native: $detail"); 1u8 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("shudama-native: IO error '$path': $kind"); 1u8 }
+        }
+    }
+}

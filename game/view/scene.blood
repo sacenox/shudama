@@ -480,7 +480,6 @@ pub fn render_ui_3d_overlays(
     fh: f32,
     time_sec: f32,
 ) {
-    let s = ui_scale_for(fh)
     w.emit_clear_depth(mut cmd)
     let proj = gota.math.mat4_ortho(0.0, fw, 0.0, fh, -400.0, 400.0)
     let cam_pos = gota.math.vec3(fw * 0.5, fh * 0.5, 600.0)
