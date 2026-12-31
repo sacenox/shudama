@@ -1,66 +1,71 @@
 # Shudama (朱玉)
 
-> *"Crimson Marble / Vermilion Orb"* — a 3D origami & sealing-wax rolling-marble physics platformer built with **Blood** (`wasm32`) and **[Gota](https://github.com/sacenox/gota)**.
+A 3D origami and sealing-wax marble platformer built in Blood (`wasm32-unknown-unknown`) on [Gota](https://github.com/sacenox/gota) `v0.7.0`.
 
-**Play Live:** [https://shudama.xonecas.io](https://shudama.xonecas.io)
+**Play live:** [https://shudama.xonecas.io](https://shudama.xonecas.io)
 
-![Shudama — Rubric Fold Concept](docs/concepts/01-gameplay.jpg)
+![Shudama gameplay on course 01 First Fold](assets/gameplay-first-fold.png)
 
-## Overview
+![Shudama Origami Course Select Desk](assets/gameplay-course-desk.png)
 
-**Shudama** pairs tactile **Rubric Fold** visuals—folded bone-cream cotton paper tracks floating above sunlit slate-cream clouds, brushed sumi-ink borders, and a glossy arterial-red sealing-wax marble—with tight, deterministic 120 Hz rolling-marble physics modeled on the MIT-licensed [`Vanilagy/MarbleBlast`](https://github.com/Vanilagy/MarbleBlast) behavioral oracle.
+Roll a red sealing-wax marble across folded cotton-paper courses suspended above sunlit clouds. The simulation runs at a fixed 120 Hz tick modeled on the MIT-licensed [Vanilagy/MarbleBlast](https://github.com/Vanilagy/MarbleBlast) physics rules. All gameplay logic, camera control, VFX emission, audio triggers, and HUD layout compile from pure Blood (`caps: []`) into a 371 KB (`380,108` bytes) WebAssembly module, rendered in WebGL2 with no DOM gameplay overlays.
 
-- **Pure Blood Runtime (`game/`):** Deterministic 120 Hz fixed-timestep simulation, camera, VFX emission, and diegetic paper-slip HUD compiled to a compact LTO WebAssembly binary (`caps: []`).
-- **Engine-First Architecture ([Gota](https://github.com/sacenox/gota) `v0.4.0`):** Consumes pinned `gota.*` packages and the zero-dependency WebGL2 + Web Audio browser shell; new reusable engine capabilities (`gota.physics`, `gota.vfx`, `gota.input`, textured UI sprites, rotated SDF text, and velocity-pitched audio) live upstream in `sacenox/gota`.
-- **Zero DOM Gameplay UI:** Every counter slip, stamped `READY · SET · GO!` hanko, brushstroke speed bar, Origami Course Select Desk, and Course Complete Medal Slip renders inside WebGL2 via Blood render commands and SDF typography.
+## Run locally
 
-## Quickstart
+Requirements: `blood` with the `wasm32-unknown-unknown` target, `caddy` (or any static file server for `web/`), and a WebGL2 browser.
 
-Requirements:
-- Blood toolchain (`blood` with `wasm32-unknown-unknown` target)
-- `caddy` (used by `scripts/serve.sh`, or any static file server pointing at `web/`)
-
-Run headless Blood tests:
+Run headless physics and simulation tests:
 
 ```sh
 cd game && blood test
 ```
 
-Build the release WebAssembly module and start the local server:
+Build `web/shudama.wasm` and start the local server:
 
 ```sh
 ./scripts/build.sh && ./scripts/serve.sh
 ```
 
-Open `http://127.0.0.1:4191` in a WebGL2-capable browser (pass a custom port as `./scripts/serve.sh <port>`).
+Open `http://127.0.0.1:4191` (pass a custom port as `./scripts/serve.sh <port>`).
 
-## Courses & Features
+## Courses and features
 
-- **8 Handcrafted Origami Courses:** `01 FIRST FOLD`, `02 INK SLALOM`, `03 GRAVITY LOOP`, `04 WET CALLIGRAPHY`, `05 TEAR ALONG THE FOLD`, `06 URCHIN GAUNTLET`, `07 CRIMSON SPIRE`, and `08 ORIGAMI CATHEDRAL`.
-- **5 Powerups & Hazards:** Origami Crane (Gyrocopter glide), Paper Spring (Super Jump), Super Speed ink flare, Shock Absorber wax ring, Time-Fold Hourglass (`-5s` clock pause), Hanko gravity-flip seals, wet sumi-ink slicks, hinged paper trapdoors, moving cardstock platforms, and spiky kusudama mines.
-- **20 Hz Personal-Best Ghost Replays & Medals:** Automatic local persistence for best times, Gold & Crimson Wax Seals, and toggleable PB ghost marble racing.
-- **Pure-Blood Audio & Artisanal Rubric Fold Art:** 23 sculpted Rubric Fold GLBs with baked fold-crease AO/grain PBR textures, 4 artisanal RGBA GPU atlases (`ui-atlas.png`, `course-cards.png`, `desk-wood.png`, `vfx-atlas.png`) for deckled washi paper slips, hinoki desk, hand-inked architectural course sketches, and surface-aligned dry-brush sumi-ink VFX, plus 20 synthesized 22050 Hz WAV cues (including velocity-pitched rolling and ink-sliding loops).
+- 8 courses: `01 FIRST FOLD`, `02 INK SLALOM`, `03 GRAVITY LOOP`, `04 WET CALLIGRAPHY`, `05 TEAR ALONG THE FOLD`, `06 URCHIN GAUNTLET`, `07 CRIMSON SPIRE`, and `08 ORIGAMI CATHEDRAL`.
+- 4 held powerups (Origami Crane glide, Paper Spring super jump, Super Speed ink flare, Shock Absorber shield) plus Time-Fold Hourglass pickups (`-5s` clock pause).
+- Hazards and surfaces: hanko gravity-flip seals, wet sumi-ink slicks, hinged paper trapdoors, moving cardstock platforms, bumpers, boost pads, and spiky kusudama mines.
+- 20 Hz personal-best ghost replays, best times, and Gold and Crimson Wax Seals persisted in `localStorage`.
+- 23 GLB meshes (`web/models/`), 4 RGBA atlases (`ui-atlas.png`, `course-cards.png`, `desk-wood.png`, `vfx-atlas.png`) plus an SDF font atlas (`font-sdf.png`), and 20 synthesized 22050 Hz WAV cues (`web/audio/`), including velocity-pitched rolling and ink-sliding loops.
 
 ## Controls
 
 | Action | Input |
-|---|---|
+| --- | --- |
 | Roll marble | `W A S D` / Arrow keys / Left stick |
 | Camera orbit | Mouse (Pointer Lock on click) / Right stick |
 | Jump | `Space` / South gamepad button |
-| Use powerup | `E` / `Left Click` / West gamepad button |
+| Use powerup | `E` / Left click / West gamepad button |
 | Toggle PB ghost | `G` |
 | Quick restart | `R` |
 | Mute audio | `M` |
 | Course Select Desk | `Esc` (or `1`–`8` direct course jump) |
 
-## Concept Plates & Art Bible
+## Layout
 
-- [`docs/concepts/style.txt`](docs/concepts/style.txt) — Strict Rubric Fold palette, material, and origami sculpting rules
-- [`docs/concepts/01-gameplay.jpg`](docs/concepts/01-gameplay.jpg) — Primary gameplay view, folded track ribbon, vertical loop, torii finish gate, and paper-slip HUD
-- [`docs/concepts/02-props-powerups.jpg`](docs/concepts/02-props-powerups.jpg) — Modular origami track kit, hero wax marble, collectibles, surfaces, powerups, and hazards
-- [`docs/concepts/03-hud-menus.jpg`](docs/concepts/03-hud-menus.jpg) — Gameplay HUD detail, stamped hanko banners, Origami Course Select Desk, and Course Complete Medal Slip
+- `game/`: Pure Blood (`caps: []`) simulation, 120 Hz physics, courses, ghost playback, camera, and WebGL2 HUD/scene emitters on [Gota](https://github.com/sacenox/gota) `v0.7.0`.
+- `web/`: Thin zero-dependency WebGL2 and Web Audio shell synced from `sacenox/gota`, plus models, textures, and WAV audio.
+- `art/` and `tools/`: Blood asset pipelines (Baku) for models, PBR bakes, SDF font, and WAV synthesis.
+- `scripts/`: Build (`build.sh`), local server (`serve.sh`), art/audio rebuilds, and headless Chromium screenshot capture (`shots.sh`).
+
+<details>
+<summary>Pre-production concept plates and art bible</summary>
+
+- [`docs/concepts/style.txt`](docs/concepts/style.txt): Rubric Fold palette, materials, and origami geometry rules
+- [`docs/concepts/01-gameplay.jpg`](docs/concepts/01-gameplay.jpg): Gameplay framing, folded track ribbon, vertical loop, torii gate, and paper-slip HUD
+- [`docs/concepts/02-props-powerups.jpg`](docs/concepts/02-props-powerups.jpg): Modular origami track kit, marble, collectibles, surfaces, powerups, and hazards
+- [`docs/concepts/03-hud-menus.jpg`](docs/concepts/03-hud-menus.jpg): HUD slips, hanko banners, Course Select Desk, and Course Complete Medal Slip
+
+</details>
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

@@ -1,15 +1,44 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shudama (朱玉)</title>
+<title>Shudama (朱玉) — 3D Origami Marble Platformer</title>
+<meta name="description" content="Roll a sealing-wax marble across 8 origami paper courses at 120 Hz in your browser. Built in Blood (WebAssembly) and WebGL2 on Gota.">
+<link rel="canonical" href="https://shudama.xonecas.io/">
+<meta name="theme-color" content="#f5efe3">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shudama">
+<meta property="og:title" content="Shudama (朱玉) — 3D Origami Marble Platformer">
+<meta property="og:description" content="Roll a sealing-wax marble across 8 origami paper courses at 120 Hz in your browser. Built in Blood (WebAssembly) and WebGL2 on Gota.">
+<meta property="og:url" content="https://shudama.xonecas.io/">
+<meta property="og:image" content="https://shudama.xonecas.io/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shudama 3D origami marble platformer showing a crimson wax marble rolling up a folded paper ramp toward a torii gate">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shudama (朱玉) — 3D Origami Marble Platformer">
+<meta name="twitter:description" content="Roll a sealing-wax marble across 8 origami paper courses at 120 Hz in your browser. Built in Blood (WebAssembly) and WebGL2 on Gota.">
+<meta name="twitter:image" content="https://shudama.xonecas.io/og.jpg">
+<meta name="twitter:image:alt" content="Shudama 3D origami marble platformer showing a crimson wax marble rolling up a folded paper ramp toward a torii gate">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" href="favicon.ico" sizes="32x32">
 <style>
   html, body { margin: 0; height: 100%; background: #f2eadc; overflow: hidden; user-select: none }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none }
-  #problem { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: 60ch; color: #121214; background: #f2eadc; padding: 16px 20px; border: 2px solid #b8141c; font: 16px/1.5 serif; z-index: 2 }
+  #problem, noscript { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: 60ch; color: #121214; background: #f2eadc; padding: 16px 20px; border: 2px solid #b8141c; font: 16px/1.5 serif; z-index: 2 }
+  noscript a { color: #b8141c }
 </style>
-<canvas id="view" aria-label="Shudama 3D marble platformer"></canvas>
+</head>
+<body>
+<canvas id="view" aria-label="Shudama 3D origami marble platformer"></canvas>
 <p id="problem" role="alert" hidden></p>
+<noscript>
+  <h1>Shudama (朱玉)</h1>
+  <p>Shudama is a 3D origami and sealing-wax marble physics platformer with 8 courses, 120 Hz rolling physics, powerups, and ghost replays, built in Blood (WebAssembly) and WebGL2 on Gota.</p>
+  <p>Enable JavaScript and WebGL2 to play in your browser, or view the source on <a href="https://github.com/sacenox/shudama">GitHub</a>.</p>
+</noscript>
 <script type="module" src="main.js"></script>
+</body>
 </html>
