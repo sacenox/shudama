@@ -1,0 +1,18 @@
+[
+  { "id": 0, "path": "models/marble.glb" },
+  { "id": 1, "path": "models/track-straight.glb" },
+  { "id": 2, "path": "models/track-ramp.glb" },
+  { "id": 3, "path": "models/track-curve.glb" },
+  { "id": 4, "path": "models/track-rail.glb" },
+  { "id": 5, "path": "models/track-platform.glb" },
+  { "id": 6, "path": "models/track-loop-seg.glb" },
+  { "id": 7, "path": "models/prop-start.glb" },
+  { "id": 8, "path": "models/prop-finish.glb" },
+  { "id": 9, "path": "models/prop-gem.glb" },
+  { "id": 10, "path": "models/prop-boost.glb" },
+  { "id": 11, "path": "models/prop-bumper.glb" },
+  { "id": 12, "path": "models/prop-gravity.glb" },
+  { "id": 13, "path": "models/prop-crane.glb" },
+  { "id": 14, "path": "models/prop-spring.glb" },
+  { "id": 15, "path": "models/prop-hourglass.glb" }
+]

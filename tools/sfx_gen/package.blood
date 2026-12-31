@@ -1,0 +1,6 @@
+Package {
+    name: "shudama.sfx_gen"
+    src: "."
+    entry: "shudama.sfx_gen.main"
+    caps: [.Fs, .Stdio]
+}
