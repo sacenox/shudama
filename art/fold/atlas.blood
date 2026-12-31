@@ -1,0 +1,71 @@
+use baku;
+
+pub struct UvRule {
+    pub class: u32
+    pub au: u32
+    pub av: u32
+    pub w: [f32; 4]
+    pub r: [f32; 4]
+    pub f_axis: u32 = 3u32
+    pub f_min: f32 = -1000000.0
+    pub f_max: f32 = 1000000.0
+}
+
+fn face_class(n: [f32; 3]) -> u32 {
+    let ax = std.f32.abs(n[0])
+    let ay = std.f32.abs(n[1])
+    let az = std.f32.abs(n[2])
+    if az >= ax && az >= ay {
+        if n[2] >= 0.0f32 { 4u32 } else { 5u32 }
+    } else if ax >= ay {
+        if n[0] >= 0.0f32 { 0u32 } else { 1u32 }
+    } else {
+        if n[1] >= 0.0f32 { 2u32 } else { 3u32 }
+    }
+}
+
+pub fn atlas_uv(o: baku.Obj, rules: [UvRule]) needs { baku.Baku } fails { baku.BaError } {
+    let md = o.read_mesh()?
+    let nf = md.face_offsets.len() - 1u64
+    let uvs: Vec<f32> = []
+    for f in 0u64..nf {
+        let c0 = md.face_offsets[f].to_u64()
+        let c1 = md.face_offsets[f + 1u64].to_u64()
+        let n = [0.0f32, 0.0f32, 0.0f32]
+        let cen = [0.0f32, 0.0f32, 0.0f32]
+        for c in c0..c1 {
+            let nx = if c + 1u64 < c1 { c + 1u64 } else { c0 }
+            let a = md.corner_points[c].to_u64() * 3u64
+            let b = md.corner_points[nx].to_u64() * 3u64
+            let p = md.positions
+            n[0] = n[0] + (p[a + 1u64] - p[b + 1u64]) * (p[a + 2u64] + p[b + 2u64])
+            n[1] = n[1] + (p[a + 2u64] - p[b + 2u64]) * (p[a] + p[b])
+            n[2] = n[2] + (p[a] - p[b]) * (p[a + 1u64] + p[b + 1u64])
+            for k in 0u64..3u64 { cen[k] = cen[k] + p[a + k] }
+        }
+        let cnt = (c1 - c0).to_f32()
+        for k in 0u64..3u64 { cen[k] = cen[k] / cnt }
+        let cls = face_class(n)
+        let pick = rules.len() - 1u64
+        let found = false
+        for i in 0u64..rules.len() {
+            if found { continue }
+            let rl = rules[i]
+            let cls_ok = rl.class == 6u32 || rl.class == cls
+            let pos_ok = rl.f_axis > 2u32 || (cen[rl.f_axis] >= rl.f_min && cen[rl.f_axis] <= rl.f_max)
+            if cls_ok && pos_ok {
+                pick = i
+                found = true
+            }
+        }
+        let rl = rules[pick]
+        for c in c0..c1 {
+            let a = md.corner_points[c].to_u64() * 3u64
+            let pu = md.positions[a + rl.au.to_u64()]
+            let pv = md.positions[a + rl.av.to_u64()]
+            uvs.push(rl.r[0] + (pu - rl.w[0]) / (rl.w[2] - rl.w[0]) * (rl.r[2] - rl.r[0]))
+            uvs.push(rl.r[1] + (pv - rl.w[1]) / (rl.w[3] - rl.w[1]) * (rl.r[3] - rl.r[1]))
+        }
+    }
+    let _ = o.uv_named("UVMap", uvs)?
+}

@@ -1,0 +1,47 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let piece = baku.arg_str("piece", "")
+    if task == "bake" || task == "model" {
+        build_piece(s, piece)?
+    } else if task == "export" {
+        pack_and_export(s, piece)?
+    } else if task == "qa" {
+        check_glb(s, piece)?
+    } else if task == "hero" {
+        render_hero(s)?
+    } else if task == "game" {
+        render_game(s)?
+    } else if task == "look" {
+        render_look(s, piece)?
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}
+
+pub fn render_look(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_glb("web/models/${piece}.glb")?
+    let lo = [1e9f32, 1e9f32, 1e9f32]
+    let hi = [-1e9f32, -1e9f32, -1e9f32]
+    for o in s.scene_objects()? {
+        if o.kind()? == .Mesh {
+            let b = o.bounds()?
+            for c in 0u64..3u64 {
+                if b.min[c] < lo[c] { lo[c] = b.min[c] }
+                if b.max[c] > hi[c] { hi[c] = b.max[c] }
+            }
+        }
+    }
+    let cx = 0.5f32 * (lo[0] + hi[0])
+    let cy = 0.5f32 * (lo[1] + hi[1])
+    let cz = 0.5f32 * (lo[2] + hi[2])
+    let ext = std.f32.max(std.f32.max(hi[0] - lo[0], hi[1] - lo[1]), hi[2] - lo[2])
+    let d = ext * 1.9f32
+    studio(s, std.f32.min(lo[2], 0.0f32) - 0.002f32, ext * 30.0f32, 0.0)?
+    let _ = s.shot(baku.Shot { frame: 0u32, name: "LookFront", camera: baku.camera(45.0).at(cx, cy - d, cz + 0.25f32 * d).look_at(cx, cy, cz) })?
+    let _ = s.shot(baku.Shot { frame: 1u32, name: "LookIso", camera: baku.camera(45.0).at(cx + 0.72f32 * d, cy - 0.72f32 * d, cz + 0.62f32 * d).look_at(cx, cy, cz) })?
+    let _ = s.shot(baku.Shot { frame: 2u32, name: "LookSide", camera: baku.camera(45.0).at(cx + d, cy + 0.15f32 * d, cz + 0.2f32 * d).look_at(cx, cy, cz) })?
+    let _ = s.shot(baku.Shot { frame: 3u32, name: "LookBack", camera: baku.camera(45.0).at(cx - 0.6f32 * d, cy + 0.8f32 * d, cz + 0.7f32 * d).look_at(cx, cy, cz) })?
+    let _ = s.contact_sheet(film(1400u32, 1400u32, 48u32), "build/look/${piece}.png", baku.ContactSheet { frames: [0u32, 1u32, 2u32, 3u32], columns: 2 })?
+}

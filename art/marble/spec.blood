@@ -1,0 +1,33 @@
+use baku;
+
+pub fn build_piece(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    if piece == "marble" {
+        build_marble(s)?
+    } else {
+        let _ = s.object("UNKNOWN_PIECE_${piece}")?
+    }
+}
+
+pub fn expect_for(piece: str) -> Expect {
+    let _ = piece.len()
+    Expect { min: [-0.2, -0.1962, -0.2], max: [0.2, 0.1928, 0.2], tol: 0.0008, max_tris: 8000u64, radius: 0.2 }
+}
+
+fn stage_marbles(s: baku.Scene, ext: str) needs { baku.Baku } fails { baku.BaError } {
+    let path = if ext == "glb" { "web/models/marble.glb" } else { "build/art/marble.blend" }
+    import_piece(s, path, -0.27, 0.0, 0.2, 1.05, 0.35)?
+    import_piece(s, path, 0.27, 0.06, 0.2, -2.0, -0.5)?
+    studio(s, 0.0, 12.0, -0.15)?
+    let _ = s.shot(baku.Shot { frame: 0u32, name: "MarbleWide", camera: baku.camera(55.0).at(0.0, -1.55, 0.62).look_at(0.0, 0.0, 0.17) })?
+    let _ = s.shot(baku.Shot { frame: 1u32, name: "MarbleSeal", camera: baku.camera(85.0).at(-0.45, -1.05, 0.55).look_at(-0.27, 0.0, 0.2) })?
+}
+
+pub fn render_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    stage_marbles(s, "blend")?
+    let _ = s.contact_sheet(film(1600u32, 1000u32, 128u32), "build/marble-cycles-hero.png", baku.ContactSheet { frames: [0u32, 1u32], columns: 1 })?
+}
+
+pub fn render_game(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    stage_marbles(s, "glb")?
+    let _ = s.contact_sheet(film(1600u32, 1000u32, 64u32), "build/marble-game-glb.png", baku.ContactSheet { frames: [0u32, 1u32], columns: 1 })?
+}

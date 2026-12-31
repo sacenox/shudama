@@ -1,0 +1,179 @@
+use baku;
+
+pub struct Overlay {
+    pub img: baku.Image
+    pub au: u32 = 0u32
+    pub av: u32 = 1u32
+    pub u0: f32
+    pub v0: f32
+    pub u1: f32
+    pub v1: f32
+    pub hemi: f32 = 0.0
+    pub extension: str = "CLIP"
+    pub face_axis: u32 = 3u32
+    pub face_abs: bool = false
+    pub face_min: f32 = -2.0
+    pub face_max: f32 = 2.0
+}
+
+pub struct FoldSpec {
+    pub name: str
+    pub base_col: [f32; 3]
+    pub var_col: [f32; 3]
+    pub cavity_col: [f32; 3]
+    pub ink_col: [f32; 3] = [0.0060, 0.0060, 0.0070]
+    pub red_col: [f32; 3] = [0.43, 0.012, 0.016]
+    pub metallic: f32 = 0.0
+    pub rough_min: f32 = 0.72
+    pub rough_max: f32 = 0.9
+    pub ink_rough: f32 = 0.62
+    pub ao_dist: f32 = 0.08
+    pub ao_strength: f32 = 0.85
+    pub edge_radius: f32 = 0.006
+    pub edge_strength: f32 = 0.0
+    pub edge_side_only: bool = false
+    pub mottle_scale: f32 = 3.0
+    pub grain_scale: f32 = 90.0
+    pub grain_tint: f32 = 0.08
+    pub crumple_scale: f32 = 3.0
+    pub crumple: f32 = 0.0
+    pub grain_bump: f32 = 0.25
+    pub relief: f32 = 0.0
+    pub relief_darken: f32 = 0.0
+    pub bump_strength: f32 = 0.5
+    pub bump_dist: f32 = 0.004
+    pub overlays: Vec<Overlay> = []
+    pub emit_col: [f32; 3] = [0.0, 0.0, 0.0]
+    pub emit_strength: f32 = 0.0
+    pub coat: f32 = 0.0
+}
+
+pub struct RichMat {
+    pub graph: baku.MatGraph
+    pub mat: baku.Mat
+    pub albedo_node: baku.ShaderNode
+    pub emit_node: baku.ShaderNode
+    pub metallic: f32
+    pub emit_strength: f32
+}
+
+fn axis_name(a: u32) -> str {
+    if a == 0u32 { "X" } else if a == 1u32 { "Y" } else { "Z" }
+}
+
+fn overlay_node(g: baku.MatGraph, tc: baku.ShaderNode, ov: Overlay) -> baku.ShaderNode needs { baku.Baku } fails { baku.BaError } {
+    let sep = g.node("separate_xyz")?.input("Vector", tc, "Object")?
+    let uv = g.node("combine_xyz")?.input("X", sep, axis_name(ov.au))?.input("Y", sep, axis_name(ov.av))?
+    let su = 1.0f32 / (ov.u1 - ov.u0)
+    let sv = 1.0f32 / (ov.v1 - ov.v0)
+    let mp = g.mapping([-ov.u0 * su, -ov.v0 * sv, 0.0], [0.0, 0.0, 0.0], [su, sv, 1.0])?.input("Vector", uv, "Vector")?
+    let it = g.image_tex_id(ov.img, "Non-Color")?.text("extension", ov.extension)?.input("Vector", mp, "Vector")?
+    let mask = g.math("MULTIPLY")?.float("Value", 1.0)?.float("Value_001", 1.0)?
+    if ov.hemi != 0.0f32 {
+        let op = if ov.hemi > 0.0f32 { "GREATER_THAN" } else { "LESS_THAN" }
+        let side = g.math(op)?.input("Value", sep, axis_name(3u32 - ov.au - ov.av))?.float("Value_001", 0.0)?
+        mask = g.math("MULTIPLY")?.input("Value", mask, "Value")?.input("Value_001", side, "Value")?
+    }
+    if ov.face_axis < 3u32 {
+        let nrm = g.node("separate_xyz")?.input("Vector", tc, "Normal")?
+        let comp = if ov.face_abs { g.math("ABSOLUTE")?.input("Value", nrm, axis_name(ov.face_axis))? } else { g.math("ADD")?.input("Value", nrm, axis_name(ov.face_axis))?.float("Value_001", 0.0)? }
+        let lo = g.math("GREATER_THAN")?.input("Value", comp, "Value")?.float("Value_001", ov.face_min)?
+        let hi = g.math("LESS_THAN")?.input("Value", comp, "Value")?.float("Value_001", ov.face_max)?
+        let both = g.math("MULTIPLY")?.input("Value", lo, "Value")?.input("Value_001", hi, "Value")?
+        mask = g.math("MULTIPLY")?.input("Value", mask, "Value")?.input("Value_001", both, "Value")?
+    }
+    g.mix_color("MULTIPLY", 1.0)?.input("A", it, "Color")?.input("B", mask, "Value")?
+}
+
+pub fn make_mat(s: baku.Scene, spec: FoldSpec) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph(spec.name)?
+    let tc = g.tex_coord()?
+    let mottle = g.noise(spec.mottle_scale, 3.0, 0.5)?.input("Vector", tc, "Object")?
+    let grain = g.noise(spec.grain_scale, 8.0, 0.68)?.input("Vector", tc, "Object")?
+    let fiber_v = g.mapping([0.0, 0.0, 0.0], [0.0, 0.0, 0.6], [1.0, 7.0, 1.0])?.input("Vector", tc, "Object")?
+    let fiber = g.noise(spec.grain_scale * 0.45, 4.0, 0.6)?.input("Vector", fiber_v, "Vector")?
+    let crumple = g.voronoi(spec.crumple_scale, "DISTANCE_TO_EDGE")?.input("Vector", tc, "Object")?
+
+    let surf = g.mix_color("MIX", 1.0)?.vec("A", spec.base_col)?.vec("B", spec.var_col)?.input("Factor", mottle, "Fac")?
+    let tooth = g.color_ramp([
+        baku.RampStop { pos: 0.3, color: [1.0 - spec.grain_tint, 1.0 - spec.grain_tint, 1.0 - spec.grain_tint, 1.0] },
+        baku.RampStop { pos: 0.7, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", fiber, "Fac")?
+    let toothed = g.mix_color("MULTIPLY", 1.0)?.input("A", surf, "Result")?.input("B", tooth, "Color")?
+
+    let ov_r = g.math("MULTIPLY")?.float("Value", 0.0)?.float("Value_001", 0.0)?
+    let ov_g = g.math("MULTIPLY")?.float("Value", 0.0)?.float("Value_001", 0.0)?
+    let ov_b = g.math("MULTIPLY")?.float("Value", 0.0)?.float("Value_001", 0.0)?
+    let ov_sep = ov_r
+    let has_ov = spec.overlays.len() > 0u64
+    if has_ov {
+        let acc = overlay_node(g, tc, spec.overlays[0])?
+        for k in 1u64..spec.overlays.len() {
+            let nxt = overlay_node(g, tc, spec.overlays[k])?
+            acc = g.mix_color("LIGHTEN", 1.0)?.input("A", acc, "Result")?.input("B", nxt, "Result")?
+        }
+        ov_sep = g.node("separate_color")?.input("Color", acc, "Result")?
+    }
+    let ch_r = if has_ov { "Red" } else { "Value" }
+    let ch_g = if has_ov { "Green" } else { "Value" }
+    let ch_b = if has_ov { "Blue" } else { "Value" }
+    let src_r = if has_ov { ov_sep } else { ov_r }
+    let src_g = if has_ov { ov_sep } else { ov_g }
+    let src_b = if has_ov { ov_sep } else { ov_b }
+
+    let reddened = g.mix_color("MIX", 1.0)?.input("A", toothed, "Result")?.vec("B", spec.red_col)?.input("Factor", src_b, ch_b)?
+    let crease_k = g.math("MULTIPLY")?.input("Value", src_g, ch_g)?.float("Value_001", spec.relief_darken)?
+    let creased = g.mix_color("MULTIPLY", 1.0)?.input("A", reddened, "Result")?.vec("B", spec.cavity_col)?.input("Factor", crease_k, "Value")?
+
+    let ao = g.ao(spec.ao_dist, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.0, color: [spec.cavity_col[0], spec.cavity_col[1], spec.cavity_col[2], 1.0] },
+        baku.RampStop { pos: 0.6, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ao, "AO")?
+    let ao_mix = g.mix_color("MULTIPLY", spec.ao_strength)?.input("A", creased, "Result")?.input("B", ao_ramp, "Color")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(spec.edge_radius, 8)?
+    let edge_dist = g.vector_math("DISTANCE")?.input("Vector", bev, "Normal")?.input("Vector_001", geom, "Normal")?
+    let edge_ramp = g.map_range(0.06, 0.32, 0.0, 1.0, true)?.input("Value", edge_dist, "Value")?
+    let edge_k = g.math("MULTIPLY")?.input("Value", edge_ramp, "Result")?.float("Value_001", spec.edge_strength)?
+    if spec.edge_side_only {
+        let tn = g.node("separate_xyz")?.input("Vector", geom, "True Normal")?
+        let up = g.math("ABSOLUTE")?.input("Value", tn, "Z")?
+        let side = g.math("LESS_THAN")?.input("Value", up, "Value")?.float("Value_001", 0.5)?
+        edge_k = g.math("MULTIPLY")?.input("Value", edge_k, "Value")?.input("Value_001", side, "Value")?
+    }
+    let edged = g.mix_color("MIX", 1.0)?.input("A", ao_mix, "Result")?.vec("B", spec.ink_col)?.input("Factor", edge_k, "Value")?
+    let inked = g.mix_color("MIX", 1.0)?.input("A", edged, "Result")?.vec("B", spec.ink_col)?.input("Factor", src_r, ch_r)?
+
+    let rough_base = g.map_range(0.3, 0.7, spec.rough_min, spec.rough_max, true)?.input("Value", grain, "Fac")?
+    let ink_any = g.math("MAXIMUM")?.input("Value", src_r, ch_r)?.input("Value_001", edge_k, "Value")?
+    let rough = g.math("MULTIPLY_ADD")?.input("Value", ink_any, "Value")?.float("Value_001", spec.ink_rough - 0.5f32 * (spec.rough_min + spec.rough_max))?.input("Value_002", rough_base, "Result")?
+
+    let h1 = g.math("MULTIPLY")?.input("Value", grain, "Fac")?.float("Value_001", spec.grain_bump)?
+    let h2 = g.math("MULTIPLY_ADD")?.input("Value", crumple, "Distance")?.float("Value_001", spec.crumple)?.input("Value_002", h1, "Value")?
+    let h3 = g.math("MULTIPLY_ADD")?.input("Value", src_g, ch_g)?.float("Value_001", spec.relief)?.input("Value_002", h2, "Value")?
+    let bump = g.bump(spec.bump_strength, spec.bump_dist)?.input("Height", h3, "Value")?
+
+    let glow = g.mix_color("MULTIPLY", 1.0)?.vec("A", spec.emit_col)?.vec("B", [1.0, 1.0, 1.0])?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", inked, "Result")?
+        .float("Metallic", spec.metallic)?
+        .input("Roughness", rough, "Value")?
+        .input("Normal", bump, "Normal")?
+        .input("Emission Color", glow, "Result")?
+        .float("Emission Strength", spec.emit_strength)?
+        .float("Coat Weight", spec.coat)?
+        .float("Coat Roughness", 0.04)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: inked,
+        emit_node: glow,
+        metallic: spec.metallic,
+        emit_strength: spec.emit_strength,
+    }
+}

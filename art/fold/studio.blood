@@ -1,0 +1,49 @@
+use baku;
+
+pub fn studio(s: baku.Scene, ground_z: f32, extent: f32, exposure: f32) needs { baku.Baku } fails { baku.BaError } {
+    let sky = col_sky_hi()
+    let lo = col_sky_lo()
+    let _ = s.sky(0.5f32 * (sky[0] + lo[0]) * 0.52f32, 0.5f32 * (sky[1] + lo[1]) * 0.52f32, 0.5f32 * (sky[2] + lo[2]) * 0.52f32)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "Khronos PBR Neutral", look: "", exposure, gamma: 1.0 })?
+    let desk = make_mat(s, FoldSpec {
+        base_col: baku.srgb(0.935, 0.905, 0.850),
+        var_col: baku.srgb(0.890, 0.850, 0.780),
+        edge_strength: 0.0,
+        mottle_scale: 0.6,
+        grain_scale: 40.0,
+        crumple_scale: 0.5,
+        crumple: 0.2,
+        ao_dist: 0.25,
+        ao_strength: 0.35,
+        ..paper_spec("StudioDesk")
+    })?
+    let h = 0.5f32 * extent
+    let _ = slab(s, "StudioGround", -h, -h, ground_z - 0.05f32, h, h, ground_z, desk.mat)?
+    let _ = s.light(baku.sun(3.4, 0.035).at(0.0, 0.0, 10.0).look_at(-0.55, 0.85, -1.0).temperature(6400.0))?
+    let _ = s.light(baku.area(5.0 * extent * extent, 0.6 * extent).at(0.45 * extent, -0.6 * extent, 0.5 * extent).look_at(0.0, 0.0, 0.0).temperature(7000.0))?.hide_from_camera()?
+}
+
+pub fn film(w: u32, h: u32, spp: u32) -> baku.Film {
+    baku.Film {
+        width: w,
+        height: h,
+        samples: spp,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+}
+
+pub fn import_piece(s: baku.Scene, path: str, dx: f32, dy: f32, dz: f32, rx: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let before = s.scene_objects()?.len()
+    let _ = if path.ends_with(".glb") { s.import_glb(path)? } else { s.import_blend(path)? }
+    let after = s.scene_objects()?
+    for j in before..after.len() {
+        let o = after[j]
+        if o.kind()? == .Mesh {
+            let _ = o.rot(rx, 0.0, rz)?
+            let _ = o.move_by(dx, dy, dz)?
+        }
+    }
+}

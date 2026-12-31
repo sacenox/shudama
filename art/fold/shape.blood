@@ -1,0 +1,210 @@
+use baku;
+
+pub fn v3_cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+pub fn v3_dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub fn v3_norm(a: [f32; 3]) -> [f32; 3] {
+    let l = std.f32.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+    if l > 1e-9f32 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 0.0, 1.0] }
+}
+
+pub fn tau() -> f32 { 6.2831853f32 }
+
+fn tri_area2(ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32) -> f32 {
+    (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+}
+
+pub fn triangulate(px: [f32], py: [f32]) -> Vec<u32> {
+    let n = px.len()
+    let area = 0.0f32
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        area = area + px[i] * py[j] - px[j] * py[i]
+    }
+    let rem: Vec<u64> = []
+    for i in 0u64..n {
+        rem.push(if area >= 0.0f32 { i } else { n - 1u64 - i })
+    }
+    let out: Vec<u32> = []
+    let guard = 0u64
+    while rem.len() > 3u64 && guard < n * n * 4u64 {
+        guard = guard + 1u64
+        let m = rem.len()
+        let found = false
+        let ear = 0u64
+        for k in 0u64..m {
+            if found { continue }
+            let a = rem[(k + m - 1u64) % m]
+            let b = rem[k]
+            let c = rem[(k + 1u64) % m]
+            if tri_area2(px[a], py[a], px[b], py[b], px[c], py[c]) <= 1e-12f32 { continue }
+            let inside = false
+            for q in 0u64..m {
+                let p = rem[q]
+                if p == a || p == b || p == c { continue }
+                let d1 = tri_area2(px[a], py[a], px[b], py[b], px[p], py[p])
+                let d2 = tri_area2(px[b], py[b], px[c], py[c], px[p], py[p])
+                let d3 = tri_area2(px[c], py[c], px[a], py[a], px[p], py[p])
+                if d1 >= 0.0f32 && d2 >= 0.0f32 && d3 >= 0.0f32 { inside = true }
+            }
+            if !inside {
+                found = true
+                ear = k
+            }
+        }
+        let a = rem[(ear + m - 1u64) % m]
+        let b = rem[ear]
+        let c = rem[(ear + 1u64) % m]
+        out.push(a.to_u32())
+        out.push(b.to_u32())
+        out.push(c.to_u32())
+        let next: Vec<u64> = []
+        for k in 0u64..m {
+            if k != ear { next.push(rem[k]) }
+        }
+        rem = next
+    }
+    if rem.len() == 3u64 {
+        out.push(rem[0].to_u32())
+        out.push(rem[1].to_u32())
+        out.push(rem[2].to_u32())
+    }
+    out
+}
+
+fn cap_tris(xyz: [f32], base: u64, n: u64) -> Vec<u32> {
+    let nrm = [0.0f32, 0.0f32, 0.0f32]
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        let a = (base + i) * 3u64
+        let b = (base + j) * 3u64
+        nrm[0] = nrm[0] + (xyz[a + 1u64] - xyz[b + 1u64]) * (xyz[a + 2u64] + xyz[b + 2u64])
+        nrm[1] = nrm[1] + (xyz[a + 2u64] - xyz[b + 2u64]) * (xyz[a] + xyz[b])
+        nrm[2] = nrm[2] + (xyz[a] - xyz[b]) * (xyz[a + 1u64] + xyz[b + 1u64])
+    }
+    let w = v3_norm(nrm)
+    let r = if std.f32.abs(w[2]) < 0.9f32 { [0.0f32, 0.0f32, 1.0f32] } else { [1.0f32, 0.0f32, 0.0f32] }
+    let u = v3_norm(v3_cross(r, w))
+    let v = v3_cross(w, u)
+    let px: Vec<f32> = []
+    let py: Vec<f32> = []
+    for i in 0u64..n {
+        let p = [xyz[(base + i) * 3u64], xyz[(base + i) * 3u64 + 1u64], xyz[(base + i) * 3u64 + 2u64]]
+        px.push(v3_dot(p, u))
+        py.push(v3_dot(p, v))
+    }
+    let loc = triangulate(px, py)
+    let out: Vec<u32> = []
+    for k in loc {
+        out.push((base + k.to_u64()).to_u32())
+    }
+    out
+}
+
+pub fn loft(s: baku.Scene, name: str, rings: [f32], n: u64, caps: bool, smooth_deg: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let m = rings.len() / (3u64 * n)
+    let xyz: Vec<f32> = []
+    for v in rings { xyz.push(v) }
+    let idx: Vec<u32> = []
+    for k in 0u64..(m - 1u64) {
+        for j in 0u64..n {
+            let j2 = (j + 1u64) % n
+            let a = (k * n + j).to_u32()
+            let b = (k * n + j2).to_u32()
+            let c = ((k + 1u64) * n + j2).to_u32()
+            let d = ((k + 1u64) * n + j).to_u32()
+            idx.push(a)
+            idx.push(b)
+            idx.push(c)
+            idx.push(a)
+            idx.push(c)
+            idx.push(d)
+        }
+    }
+    if caps {
+        for t in cap_tris(xyz, 0u64, n) { idx.push(t) }
+        for t in cap_tris(xyz, (m - 1u64) * n, n) { idx.push(t) }
+    }
+    let o = s.mesh(name, xyz, idx)?.merge_by_distance(0.00001)?
+    let _ = o.recalc_normals(false)?
+    let _ = if smooth_deg > 0.5f32 { o.smooth(smooth_deg)? } else { o.flat()? }
+    o.mat(mat)?
+}
+
+pub fn place2(axis: u32, u: f32, v: f32, a: f32) -> [f32; 3] {
+    if axis == 2u32 { [u, v, a] } else if axis == 0u32 { [a, u, v] } else { [u, a, v] }
+}
+
+pub fn prism(s: baku.Scene, name: str, poly: [f32], axis: u32, a0: f32, a1: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let n = poly.len() / 2u64
+    let rings: Vec<f32> = []
+    for a in [a0, a1] {
+        for i in 0u64..n {
+            let p = place2(axis, poly[i * 2u64], poly[i * 2u64 + 1u64], a)
+            rings.push(p[0])
+            rings.push(p[1])
+            rings.push(p[2])
+        }
+    }
+    loft(s, name, rings, n, true, 0.0f32, mat)?
+}
+
+pub fn slab(s: baku.Scene, name: str, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    prism(s, name, [x0, y0, x1, y0, x1, y1, x0, y1], 2u32, z0, z1, mat)?
+}
+
+pub fn sweep(s: baku.Scene, name: str, path: [f32], ups: [f32], section: [f32], scales: [f32], smooth_deg: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let np = path.len() / 3u64
+    let ns = section.len() / 2u64
+    let rings: Vec<f32> = []
+    for i in 0u64..np {
+        let i0 = if i == 0u64 { 0u64 } else { i - 1u64 }
+        let i1 = if i == np - 1u64 { i } else { i + 1u64 }
+        let t = v3_norm([path[i1 * 3u64] - path[i0 * 3u64], path[i1 * 3u64 + 1u64] - path[i0 * 3u64 + 1u64], path[i1 * 3u64 + 2u64] - path[i0 * 3u64 + 2u64]])
+        let up = [ups[i * 3u64], ups[i * 3u64 + 1u64], ups[i * 3u64 + 2u64]]
+        let side = v3_norm(v3_cross(t, up))
+        let nrm = v3_cross(side, t)
+        let sc = scales[i]
+        for k in 0u64..ns {
+            let su = section[k * 2u64] * sc
+            let sv = section[k * 2u64 + 1u64] * sc
+            for c in 0u64..3u64 {
+                rings.push(path[i * 3u64 + c] + side[c] * su + nrm[c] * sv)
+            }
+        }
+    }
+    loft(s, name, rings, ns, true, smooth_deg, mat)?
+}
+
+pub fn circle_ring(cx: f32, cy: f32, z: f32, r: f32, n: u64, phase: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u64..n {
+        let a = phase + tau() * i.to_f32() / n.to_f32()
+        out.push(cx + r * std.f32.cos(a))
+        out.push(cy + r * std.f32.sin(a))
+        out.push(z)
+    }
+    out
+}
+
+pub fn lathe_loft(s: baku.Scene, name: str, rz: [f32], n: u64, phase: f32, smooth_deg: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let m = rz.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let r = std.f32.max(rz[k * 2u64], 0.0f32)
+        for v in circle_ring(0.0, 0.0, rz[k * 2u64 + 1u64], r, n, phase) { rings.push(v) }
+    }
+    loft(s, name, rings, n, false, smooth_deg, mat)?
+}
+
+pub fn join_all(root: baku.Obj, parts: Vec<baku.Obj>) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    if parts.len() > 0u64 {
+        let _ = root.join(parts)?
+    }
+    root
+}

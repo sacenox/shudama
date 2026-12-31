@@ -1,0 +1,140 @@
+use baku;
+
+fn slot_indices(n: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0u64..n {
+        out.push(i.to_u32())
+    }
+    out
+}
+
+fn bake_one(obj: baku.Obj, kind: baku.BakeType, path: str, img: str, spp: u32, nslots: u64) needs { baku.Baku } fails { baku.BaError } {
+    let _ = obj.bake(baku.BakeOptions {
+        kind,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: spp,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: path.clone(),
+        image_name: img.clone(),
+        material_slots: slot_indices(nslots),
+    })?
+}
+
+pub fn finish_piece(s: baku.Scene, obj: baku.Obj, mats: [RichMat], name: str, own_uv: bool) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.save_blend_ex("build/art/${name}.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+    if baku.arg_str("task", "bake") == "bake" {
+        bake_all(s, obj, mats, name, own_uv)?
+    }
+}
+
+fn emissive(mats: [RichMat]) -> f32 {
+    let k = 0.0f32
+    for rm in mats {
+        if rm.emit_strength > k { k = rm.emit_strength }
+    }
+    k
+}
+
+fn bake_all(s: baku.Scene, obj: baku.Obj, mats: [RichMat], name: str, own_uv: bool) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.color_config(baku.ColorConfig { view_transform: "Standard", look: "", exposure: 0.0, gamma: 1.0 })?
+    if !own_uv {
+        let _ = obj.uv_add("UVMap")?
+    }
+    let _ = obj.uv_set_active("UVMap")?
+    if !own_uv {
+        let _ = obj.uv_smart_project(baku.arg_f32("uv_angle", 50.0), 0.01)?
+    }
+    let _ = obj.uv_set_active_render("UVMap")?
+    let ns = mats.len()
+    let t = "build/tex/${name}"
+
+    bake_one(obj, .Normal, "${t}_normal.png", "${name}_nrm", 64u32, ns)?
+    bake_one(obj, .Roughness, "${t}_roughness.png", "${name}_rgh", 16u32, ns)?
+
+    let ek = emissive(mats)
+    if ek > 0.0f32 {
+        for rm in mats {
+            let em = rm.graph.emission([1.0, 1.0, 1.0], rm.emit_strength / ek)?.input("Color", rm.emit_node, "Result")?
+            let _ = rm.graph.output("surface", em, "Emission")?
+        }
+        bake_one(obj, .Emit, "${t}_emission.png", "${name}_emi", 32u32, ns)?
+    }
+
+    for rm in mats {
+        let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?.input("Color", rm.albedo_node, "Result")?
+        let _ = rm.graph.output("surface", em, "Emission")?
+    }
+    bake_one(obj, .Emit, "${t}_basecolor.png", "${name}_col", 64u32, ns)?
+
+    for rm in mats {
+        let mv = rm.metallic
+        let em = rm.graph.emission([mv, mv, mv], 1.0)?
+        let _ = rm.graph.output("surface", em, "Emission")?
+    }
+    bake_one(obj, .Emit, "${t}_metallic.png", "${name}_met", 4u32, ns)?
+
+    let _ = s.save_blend_ex("build/art/${name}-uv.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: false,
+    })?
+}
+
+pub fn pack_and_export(s: baku.Scene, name: str) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_blend("build/art/${name}-uv.blend")?
+    let meshes: Vec<baku.Obj> = []
+    for o in s.scene_objects()? {
+        if o.kind()? == .Mesh {
+            meshes.push(o)
+        }
+    }
+    let t = "build/tex/${name}"
+    let emit = baku.arg_bool("emit", false)
+    let img_col = s.image_load("${t}_basecolor.jpg", baku.ColorSpace {})?
+    let img_orm = s.image_load("${t}_orm.png", baku.ColorSpace { space: "Non-Color" })?
+    let img_nrm = s.image_load(baku.arg_str("nrm", "${t}_normal_opt.png"), baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img_col)?
+    let _ = s.image_pack(img_orm)?
+    let _ = s.image_pack(img_nrm)?
+
+    let g = s.graph("${name}")?
+    let tc = g.image_tex_id(img_col, "sRGB")?
+    let torm = g.image_tex_id(img_orm, "Non-Color")?
+    let sep = g.node("separate_color")?.input("Color", torm, "Color")?
+    let tn = g.image_tex_id(img_nrm, "Non-Color")?
+    let nmap = g.normal_map(1.0, "TANGENT")?.input("Color", tn, "Color")?
+    let bsdf = g.bsdf()
+        .input("Base Color", tc, "Color")?
+        .input("Roughness", sep, "Green")?
+        .input("Metallic", sep, "Blue")?
+        .input("Normal", nmap, "Normal")?
+    if emit {
+        let img_emi = s.image_load("${t}_emission.jpg", baku.ColorSpace {})?
+        let _ = s.image_pack(img_emi)?
+        let te = g.image_tex_id(img_emi, "sRGB")?
+        let _ = bsdf.input("Emission Color", te, "Color")?.float("Emission Strength", 1.0)?
+    }
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    for m in meshes {
+        let _ = m.uv_set_active("UVMap")?
+        let _ = m.uv_set_active_render("UVMap")?
+        let _ = m.clear_materials()?
+        let _ = m.mat(g.mat)?
+    }
+    let _ = s.export_asset_ex("web/models/${name}.glb", baku.ExportOptions {
+        animations: false,
+        vertex_colors: .None,
+        all_vertex_colors: false,
+        draco: false,
+        selected_only: false,
+    })?
+}

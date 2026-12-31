@@ -1,0 +1,252 @@
+use baku;
+
+pub struct Stamp {
+    pub n: u64
+    pub u0: f32
+    pub v0: f32
+    pub u1: f32
+    pub v1: f32
+    pub r: Vec<f32>
+    pub g: Vec<f32>
+    pub b: Vec<f32>
+}
+
+pub fn stamp_new(n: u64, u0: f32, v0: f32, u1: f32, v1: f32) -> Stamp {
+    let r: Vec<f32> = []
+    let g: Vec<f32> = []
+    let b: Vec<f32> = []
+    for _ in 0u64..(n * n) {
+        r.push(0.0f32)
+        g.push(0.0f32)
+        b.push(0.0f32)
+    }
+    Stamp { n, u0, v0, u1, v1, r, g, b }
+}
+
+pub fn clamp01(x: f32) -> f32 {
+    if x < 0.0f32 { 0.0f32 } else if x > 1.0f32 { 1.0f32 } else { x }
+}
+
+pub fn smooth01(x: f32) -> f32 {
+    let t = clamp01(x)
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+pub fn fract(x: f32) -> f32 {
+    x - std.f32.floor(x)
+}
+
+pub fn hash1(x: f32) -> f32 {
+    fract(std.f32.sin(x * 12.9898f32 + 4.1414f32) * 43758.547f32)
+}
+
+pub fn hash2(x: f32, y: f32) -> f32 {
+    fract(std.f32.sin(x * 12.9898f32 + y * 78.233f32) * 43758.547f32)
+}
+
+pub fn vnoise(x: f32, seed: f32) -> f32 {
+    let i = std.f32.floor(x)
+    let f = x - i
+    let a = hash2(i, seed)
+    let b = hash2(i + 1.0f32, seed)
+    let t = f * f * (3.0f32 - 2.0f32 * f)
+    a + (b - a) * t
+}
+
+pub fn vnoise2(x: f32, y: f32, seed: f32) -> f32 {
+    let ix = std.f32.floor(x)
+    let iy = std.f32.floor(y)
+    let fx = x - ix
+    let fy = y - iy
+    let tx = fx * fx * (3.0f32 - 2.0f32 * fx)
+    let ty = fy * fy * (3.0f32 - 2.0f32 * fy)
+    let a = hash2(ix + seed * 17.0f32, iy)
+    let b = hash2(ix + 1.0f32 + seed * 17.0f32, iy)
+    let c = hash2(ix + seed * 17.0f32, iy + 1.0f32)
+    let d = hash2(ix + 1.0f32 + seed * 17.0f32, iy + 1.0f32)
+    let ab = a + (b - a) * tx
+    let cd = c + (d - c) * tx
+    ab + (cd - ab) * ty
+}
+
+fn px_u(st: Stamp, i: u64) -> f32 {
+    st.u0 + (i.to_f32() + 0.5f32) / st.n.to_f32() * (st.u1 - st.u0)
+}
+
+fn px_v(st: Stamp, j: u64) -> f32 {
+    st.v1 - (j.to_f32() + 0.5f32) / st.n.to_f32() * (st.v1 - st.v0)
+}
+
+fn col_of(st: Stamp, u: f32) -> u64 {
+    let f = (u - st.u0) / (st.u1 - st.u0) * st.n.to_f32()
+    if f <= 0.0f32 { 0u64 } else if f >= st.n.to_f32() { st.n } else { f.to_u64() }
+}
+
+fn row_of(st: Stamp, v: f32) -> u64 {
+    let f = (st.v1 - v) / (st.v1 - st.v0) * st.n.to_f32()
+    if f <= 0.0f32 { 0u64 } else if f >= st.n.to_f32() { st.n } else { f.to_u64() }
+}
+
+pub fn put(mut st: Stamp, ch: u32, k: u64, v: f32) {
+    if ch == 0u32 {
+        if v > st.r[k] { st.r[k] = v }
+    } else if ch == 1u32 {
+        if v > st.g[k] { st.g[k] = v }
+    } else {
+        if v > st.b[k] { st.b[k] = v }
+    }
+}
+
+pub fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> [f32; 2] {
+    let dx = bx - ax
+    let dy = by - ay
+    let l2 = dx * dx + dy * dy
+    let t = if l2 > 1e-12f32 { clamp01(((px - ax) * dx + (py - ay) * dy) / l2) } else { 0.0f32 }
+    let qx = ax + dx * t - px
+    let qy = ay + dy * t - py
+    [std.f32.sqrt(qx * qx + qy * qy), t]
+}
+
+pub fn crease(mut st: Stamp, ax: f32, ay: f32, bx: f32, by: f32, w: f32) {
+    let i0 = col_of(st, std.f32.min(ax, bx) - w)
+    let i1 = col_of(st, std.f32.max(ax, bx) + w)
+    let j0 = row_of(st, std.f32.max(ay, by) + w)
+    let j1 = row_of(st, std.f32.min(ay, by) - w)
+    for j in j0..j1 {
+        let v = px_v(st, j)
+        for i in i0..i1 {
+            let u = px_u(st, i)
+            let d = seg_dist(u, v, ax, ay, bx, by)
+            let h = 1.0f32 - d[0] / w
+            if h > 0.0f32 { put(mut st, 1u32, j * st.n + i, h * h) }
+        }
+    }
+}
+
+pub fn line(mut st: Stamp, ch: u32, ax: f32, ay: f32, bx: f32, by: f32, w: f32) {
+    let aa = 1.5f32 * (st.u1 - st.u0) / st.n.to_f32()
+    let i0 = col_of(st, std.f32.min(ax, bx) - w - aa)
+    let i1 = col_of(st, std.f32.max(ax, bx) + w + aa)
+    let j0 = row_of(st, std.f32.max(ay, by) + w + aa)
+    let j1 = row_of(st, std.f32.min(ay, by) - w - aa)
+    for j in j0..j1 {
+        let v = px_v(st, j)
+        for i in i0..i1 {
+            let u = px_u(st, i)
+            let d = seg_dist(u, v, ax, ay, bx, by)
+            let c = clamp01((w - d[0]) / aa + 0.5f32)
+            if c > 0.0f32 { put(mut st, ch, j * st.n + i, c) }
+        }
+    }
+}
+
+pub fn ring(mut st: Stamp, ch: u32, cx: f32, cy: f32, r: f32, w: f32) {
+    let aa = 1.5f32 * (st.u1 - st.u0) / st.n.to_f32()
+    let ro = r + 0.5f32 * w + aa
+    let i0 = col_of(st, cx - ro)
+    let i1 = col_of(st, cx + ro)
+    let j0 = row_of(st, cy + ro)
+    let j1 = row_of(st, cy - ro)
+    for j in j0..j1 {
+        let v = px_v(st, j)
+        for i in i0..i1 {
+            let u = px_u(st, i)
+            let d = std.f32.abs(std.f32.sqrt((u - cx) * (u - cx) + (v - cy) * (v - cy)) - r)
+            let c = clamp01((0.5f32 * w - d) / aa + 0.5f32)
+            if c > 0.0f32 { put(mut st, ch, j * st.n + i, c) }
+        }
+    }
+}
+
+pub fn disk(mut st: Stamp, ch: u32, cx: f32, cy: f32, r: f32) {
+    let aa = 1.5f32 * (st.u1 - st.u0) / st.n.to_f32()
+    let i0 = col_of(st, cx - r - aa)
+    let i1 = col_of(st, cx + r + aa)
+    let j0 = row_of(st, cy + r + aa)
+    let j1 = row_of(st, cy - r - aa)
+    for j in j0..j1 {
+        let v = px_v(st, j)
+        for i in i0..i1 {
+            let u = px_u(st, i)
+            let d = std.f32.sqrt((u - cx) * (u - cx) + (v - cy) * (v - cy))
+            let c = clamp01((r - d) / aa + 0.5f32)
+            if c > 0.0f32 { put(mut st, ch, j * st.n + i, c) }
+        }
+    }
+}
+
+pub fn brush(mut st: Stamp, ch: u32, pts: [f32], widths: [f32], dry: f32, seed: f32) {
+    let np = pts.len() / 2u64
+    let wmax = 0.0f32
+    let minx = 1e9f32
+    let maxx = -1e9f32
+    let miny = 1e9f32
+    let maxy = -1e9f32
+    let lens: Vec<f32> = [0.0f32]
+    for k in 0u64..np {
+        if widths[k] > wmax { wmax = widths[k] }
+        minx = std.f32.min(minx, pts[k * 2u64])
+        maxx = std.f32.max(maxx, pts[k * 2u64])
+        miny = std.f32.min(miny, pts[k * 2u64 + 1u64])
+        maxy = std.f32.max(maxy, pts[k * 2u64 + 1u64])
+        if k > 0u64 {
+            let dx = pts[k * 2u64] - pts[k * 2u64 - 2u64]
+            let dy = pts[k * 2u64 + 1u64] - pts[k * 2u64 - 1u64]
+            lens.push(lens[k - 1u64] + std.f32.sqrt(dx * dx + dy * dy))
+        }
+    }
+    let total = lens[np - 1u64]
+    let aa = 1.2f32 * (st.u1 - st.u0) / st.n.to_f32()
+    let i0 = col_of(st, minx - wmax - aa)
+    let i1 = col_of(st, maxx + wmax + aa)
+    let j0 = row_of(st, maxy + wmax + aa)
+    let j1 = row_of(st, miny - wmax - aa)
+    for j in j0..j1 {
+        let v = px_v(st, j)
+        for i in i0..i1 {
+            let u = px_u(st, i)
+            let best = 1e9f32
+            let bs = 0.0f32
+            let bw = 0.0f32
+            let side = 0.0f32
+            for k in 0u64..(np - 1u64) {
+                let ax = pts[k * 2u64]
+                let ay = pts[k * 2u64 + 1u64]
+                let bx = pts[k * 2u64 + 2u64]
+                let by = pts[k * 2u64 + 3u64]
+                let d = seg_dist(u, v, ax, ay, bx, by)
+                if d[0] < best {
+                    best = d[0]
+                    bs = lens[k] + (lens[k + 1u64] - lens[k]) * d[1]
+                    bw = widths[k] + (widths[k + 1u64] - widths[k]) * d[1]
+                    side = if (bx - ax) * (v - ay) - (by - ay) * (u - ax) >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                }
+            }
+            let t = bs / total
+            let edge_n = vnoise(bs * 9.0f32, seed + 3.0f32) * 0.22f32 + vnoise(bs * 31.0f32, seed + 5.0f32) * 0.10f32
+            let wl = bw * (0.84f32 + edge_n)
+            let c = clamp01((wl - best) / aa + 0.5f32)
+            if c > 0.0f32 {
+                let lat = 0.5f32 + 0.5f32 * side * best / std.f32.max(wl, 1e-5f32)
+                let lane = std.f32.floor(lat * 46.0f32)
+                let thresh = hash2(lane, seed) * 0.9f32 + 0.1f32 * vnoise(bs * 4.0f32, seed + lane)
+                let fade = smooth01((t - (1.0f32 - dry)) / std.f32.max(dry, 1e-3f32))
+                let streak = vnoise(bs * 2.6f32 + lane * 3.1f32, seed + 11.0f32)
+                let gap = if thresh < fade * 1.05f32 || (streak > 0.86f32 && thresh < 0.35f32 + dry) { 0.0f32 } else { 1.0f32 }
+                let cov = c * gap * (0.88f32 + 0.12f32 * hash2(lane, seed + 1.0f32))
+                if cov > 0.0f32 { put(mut st, ch, j * st.n + i, cov) }
+            }
+        }
+    }
+}
+
+pub fn stamp_image(s: baku.Scene, st: Stamp, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let px: Vec<u8> = []
+    for k in 0u64..(st.n * st.n) {
+        px.push((clamp01(st.r[k]) * 255.0f32 + 0.5f32).to_u8())
+        px.push((clamp01(st.g[k]) * 255.0f32 + 0.5f32).to_u8())
+        px.push((clamp01(st.b[k]) * 255.0f32 + 0.5f32).to_u8())
+        px.push(255u8)
+    }
+    s.image_from_rgba8(name, st.n.to_u32(), st.n.to_u32(), px, baku.ColorSpace { space: "Non-Color", alpha: "none" })?
+}

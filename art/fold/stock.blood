@@ -1,0 +1,130 @@
+use baku;
+
+pub fn paper_spec(name: str) -> FoldSpec {
+    FoldSpec {
+        name: name.clone(),
+        base_col: col_paper_hi(),
+        var_col: col_paper_lo(),
+        cavity_col: col_shadow_lo(),
+        rough_min: 0.78,
+        rough_max: 0.92,
+        ao_dist: 0.10,
+        ao_strength: 0.8,
+        edge_radius: 0.006,
+        edge_strength: 0.9,
+        mottle_scale: 2.2,
+        grain_scale: 70.0,
+        grain_tint: 0.07,
+        crumple_scale: 2.4,
+        crumple: 0.9,
+        grain_bump: 0.35,
+        bump_strength: 0.5,
+        bump_dist: 0.003,
+    }
+}
+
+pub fn shadow_paper_spec(name: str) -> FoldSpec {
+    FoldSpec {
+        base_col: col_shadow_hi(),
+        var_col: col_paper_lo(),
+        ..paper_spec(name)
+    }
+}
+
+pub fn ink_card_spec(name: str) -> FoldSpec {
+    FoldSpec {
+        name: name.clone(),
+        base_col: col_ink(),
+        var_col: col_ink_hi(),
+        cavity_col: [0.002, 0.002, 0.0025],
+        ink_col: baku.srgb(0.36, 0.34, 0.31),
+        rough_min: 0.55,
+        rough_max: 0.72,
+        ink_rough: 0.6,
+        ao_dist: 0.05,
+        ao_strength: 0.6,
+        edge_radius: 0.005,
+        edge_strength: 0.0,
+        mottle_scale: 3.0,
+        grain_scale: 80.0,
+        grain_tint: 0.12,
+        crumple_scale: 3.0,
+        crumple: 0.2,
+        grain_bump: 0.3,
+        bump_strength: 0.3,
+        bump_dist: 0.002,
+    }
+}
+
+pub fn vermilion_spec(name: str) -> FoldSpec {
+    FoldSpec {
+        name: name.clone(),
+        base_col: col_wax_hi(),
+        var_col: col_wax_deep(),
+        cavity_col: col_wax_cavity(),
+        rough_min: 0.5,
+        rough_max: 0.66,
+        ink_rough: 0.6,
+        ao_dist: 0.06,
+        ao_strength: 0.75,
+        edge_radius: 0.005,
+        edge_strength: 0.75,
+        mottle_scale: 3.0,
+        grain_scale: 80.0,
+        grain_tint: 0.10,
+        crumple_scale: 3.0,
+        crumple: 0.25,
+        grain_bump: 0.3,
+        bump_strength: 0.3,
+        bump_dist: 0.002,
+    }
+}
+
+pub fn wax_spec(name: str) -> FoldSpec {
+    FoldSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.80, 0.10, 0.135),
+        var_col: col_wax_deep(),
+        cavity_col: col_wax_cavity(),
+        rough_min: 0.14,
+        rough_max: 0.22,
+        ink_rough: 0.2,
+        ao_dist: 0.03,
+        ao_strength: 0.9,
+        edge_radius: 0.003,
+        edge_strength: 0.0,
+        mottle_scale: 5.0,
+        grain_scale: 26.0,
+        grain_tint: 0.05,
+        crumple_scale: 7.0,
+        crumple: 0.05,
+        grain_bump: 0.25,
+        bump_strength: 0.22,
+        bump_dist: 0.0015,
+        coat: 1.0,
+    }
+}
+
+pub fn gold_spec(name: str) -> FoldSpec {
+    FoldSpec {
+        name: name.clone(),
+        base_col: col_gold(),
+        var_col: col_gold_hi(),
+        cavity_col: baku.srgb(0.42, 0.29, 0.08),
+        metallic: 0.9,
+        rough_min: 0.18,
+        rough_max: 0.3,
+        ink_rough: 0.4,
+        ao_dist: 0.03,
+        ao_strength: 0.8,
+        edge_strength: 0.0,
+        mottle_scale: 6.0,
+        grain_scale: 40.0,
+        grain_tint: 0.06,
+        crumple_scale: 18.0,
+        crumple: 0.4,
+        grain_bump: 0.15,
+        bump_strength: 0.35,
+        bump_dist: 0.0015,
+    }
+}

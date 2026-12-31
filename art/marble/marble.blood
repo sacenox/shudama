@@ -1,0 +1,215 @@
+use baku;
+
+fn seal_outline(phi: f32) -> f32 {
+    0.60f32 + 0.028f32 * std.f32.sin(6.0f32 * phi + 0.4f32) + 0.016f32 * std.f32.sin(11.0f32 * phi + 1.7f32) + 0.008f32 * std.f32.sin(17.0f32 * phi + 0.3f32)
+}
+
+fn ease(a: f32, b: f32, x: f32) -> f32 {
+    smooth01((x - a) / (b - a))
+}
+
+fn seal_depth(th: f32, phi: f32) -> f32 {
+    let to = seal_outline(phi)
+    if th < 0.29f32 {
+        0.0072f32
+    } else if th < 0.355f32 {
+        0.0072f32 * (1.0f32 - ease(0.29f32, 0.355f32, th))
+    } else if th < 0.40f32 {
+        0.0f32
+    } else if th < 0.46f32 {
+        0.0024f32 * ease(0.40f32, 0.46f32, th)
+    } else if th < to - 0.03f32 {
+        0.0024f32
+    } else if th < to {
+        0.0024f32 + 0.0022f32 * ease(to - 0.03f32, to, th)
+    } else if th < to + 0.04f32 {
+        0.0046f32 * (1.0f32 - ease(to, to + 0.04f32, th))
+    } else {
+        0.0f32
+    }
+}
+
+fn crest_depth(tb: f32) -> f32 {
+    if tb < 0.20f32 {
+        0.005f32
+    } else if tb < 0.245f32 {
+        0.005f32 * (1.0f32 - ease(0.20f32, 0.245f32, tb))
+    } else if tb < 0.27f32 {
+        0.0f32
+    } else if tb < 0.31f32 {
+        0.0026f32 * ease(0.27f32, 0.31f32, tb)
+    } else if tb < 0.37f32 {
+        0.0026f32 * (1.0f32 - ease(0.31f32, 0.37f32, tb))
+    } else {
+        0.0f32
+    }
+}
+
+fn marble_depth(th: f32, phi: f32) -> f32 {
+    let pi = 3.14159265f32
+    if th < 1.0f32 { seal_depth(th, phi) } else if th > pi - 0.6f32 { crest_depth(pi - th) } else { 0.0f32 }
+}
+
+fn seal_uv_end() -> f32 { 0.74f32 }
+fn crest_uv_end() -> f32 { 0.42f32 }
+
+fn chart_uv(chart: u32, uvth: f32, phi: f32, j: u64, n: u64) -> [f32; 2] {
+    let pi = 3.14159265f32
+    if chart == 0u32 {
+        let rho = uvth / seal_uv_end() * 0.326f32
+        [0.332f32 + rho * std.f32.cos(phi), 0.332f32 + rho * std.f32.sin(phi)]
+    } else if chart == 2u32 {
+        let rho = (pi - uvth) / crest_uv_end() * 0.16f32
+        [0.83f32 + rho * std.f32.cos(phi), 0.17f32 + rho * std.f32.sin(phi)]
+    } else {
+        [0.01f32 + 0.98f32 * j.to_f32() / n.to_f32(), 0.68f32 + (uvth - seal_uv_end()) / (pi - seal_uv_end() - crest_uv_end()) * 0.31f32]
+    }
+}
+
+fn polar_obj(s: baku.Scene, name: str, th: [f32], rad: [f32], uvth: [f32], n: u64, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let pi = 3.14159265f32
+    let nr = th.len() / n
+    let xyz: Vec<f32> = []
+    for k in 0u64..nr {
+        for j in 0u64..n {
+            let v = k * n + j
+            let phi = tau() * j.to_f32() / n.to_f32()
+            xyz.push(rad[v] * std.f32.sin(th[v]) * std.f32.cos(phi))
+            xyz.push(rad[v] * std.f32.sin(th[v]) * std.f32.sin(phi))
+            xyz.push(rad[v] * std.f32.cos(th[v]))
+        }
+    }
+    let idx: Vec<u32> = []
+    let uvs: Vec<f32> = []
+    for k in 0u64..(nr - 1u64) {
+        let lo = std.f32.min(uvth[k * n], uvth[(k + 1u64) * n])
+        let hi = std.f32.max(uvth[k * n], uvth[(k + 1u64) * n])
+        let chart = if hi <= seal_uv_end() + 0.0001f32 { 0u32 } else if lo >= pi - crest_uv_end() - 0.0001f32 { 2u32 } else { 1u32 }
+        for j in 0u64..n {
+            let j2 = (j + 1u64) % n
+            let ju = j + 1u64
+            let corners: [u64] = [k * n + j, k * n + j2, (k + 1u64) * n + j2, k * n + j, (k + 1u64) * n + j2, (k + 1u64) * n + j]
+            let cj: [u64] = [j, ju, ju, j, ju, j]
+            for c in 0u64..6u64 {
+                let v = corners[c]
+                idx.push(v.to_u32())
+                let phi = tau() * cj[c].to_f32() / n.to_f32()
+                let uv = chart_uv(chart, uvth[v], phi, cj[c], n)
+                uvs.push(uv[0])
+                uvs.push(uv[1])
+            }
+        }
+    }
+    let o = s.mesh(name, xyz, idx)?.uv(uvs)?
+    o.mat(mat)?
+}
+
+fn push_ring(mut th: Vec<f32>, mut rad: Vec<f32>, mut uvth: Vec<f32>, n: u64, base: f32, wavy: bool, r_fix: f32, uv_base: f32) {
+    for j in 0u64..n {
+        let phi = tau() * j.to_f32() / n.to_f32()
+        let t = if wavy { seal_outline(phi) + base } else { base }
+        th.push(t)
+        rad.push(if r_fix > 0.0f32 { r_fix } else { 0.2f32 - marble_depth(t, phi) })
+        uvth.push(if wavy { t } else { uv_base })
+    }
+}
+
+fn marble_mesh(s: baku.Scene, wax: baku.Mat, gold: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let pi = 3.14159265f32
+    let n = 64u64
+    let th: Vec<f32> = []
+    let rad: Vec<f32> = []
+    let uvth: Vec<f32> = []
+    let fixed_a: [f32] = [0.0, 0.08, 0.16, 0.23, 0.28, 0.305, 0.33, 0.355, 0.38, 0.405, 0.43, 0.46, 0.50]
+    for t in fixed_a { push_ring(mut th, mut rad, mut uvth, n, t, false, 0.0, t) }
+    let wavy: [f32] = [-0.045, -0.015, 0.0, 0.015, 0.04]
+    for off in wavy { push_ring(mut th, mut rad, mut uvth, n, off, true, 0.0, 0.0) }
+    let body_n = 18u64
+    for k in 0u64..body_n {
+        let t = if k == 7u64 { 0.5f32 * pi } else { seal_uv_end() + (pi - crest_uv_end() - seal_uv_end()) * k.to_f32() / (body_n - 1u64).to_f32() }
+        push_ring(mut th, mut rad, mut uvth, n, t, false, 0.0, t)
+    }
+    let fixed_b: [f32] = [0.37, 0.34, 0.31, 0.29, 0.27, 0.245, 0.225, 0.20, 0.19]
+    for tb in fixed_b { push_ring(mut th, mut rad, mut uvth, n, pi - tb, false, 0.0, pi - tb) }
+    let body = polar_obj(s, "Marble", th, rad, uvth, n, wax)?
+
+    let gth: Vec<f32> = []
+    let grad: Vec<f32> = []
+    let guv: Vec<f32> = []
+    push_ring(mut gth, mut grad, mut guv, n, pi - 0.19f32, false, 0.0, pi - 0.19f32)
+    push_ring(mut gth, mut grad, mut guv, n, pi - 0.19f32, false, 0.1962, pi - 0.183f32)
+    let gold_t: [f32] = [0.15, 0.10, 0.05, 0.0]
+    for tb in gold_t { push_ring(mut gth, mut grad, mut guv, n, pi - tb, false, 0.1962, pi - tb) }
+    let inlay = polar_obj(s, "GoldInlay", gth, grad, guv, n, gold)?
+
+    let root = join_all(body, [inlay])?
+    let _ = root.merge_by_distance(0.00001)?
+    let _ = root.recalc_normals(false)?
+    root.smooth(80.0)?
+}
+
+fn kiku_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -0.06, -0.06, 0.06, 0.06)
+    let rr = 0.049f32
+    let px = (st.u1 - st.u0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let rho = std.f32.sqrt(u * u + v * v)
+            let psi = std.f32.atan2(v, u)
+            let tip = rr * (0.80f32 + 0.20f32 * std.f32.sqrt(std.f32.abs(std.f32.cos(8.0f32 * psi))))
+            let sector = tau() / 16.0f32
+            let local = psi / sector - std.f32.floor(psi / sector) - 0.5f32
+            let lat = rho * std.f32.abs(std.f32.sin((0.5f32 - std.f32.abs(local)) * sector))
+            let petal = clamp01((tip - rho) / px + 0.5f32) * clamp01((lat - 0.0011f32) / px + 0.5f32) * clamp01((rho - 0.0115f32) / px + 0.5f32)
+            let center = clamp01((0.0088f32 - rho) / px + 0.5f32)
+            let h = std.f32.max(petal, center)
+            let k = j * st.n + i
+            st.g[k] = h
+            let field = clamp01((0.0565f32 - rho) / px + 0.5f32)
+            st.r[k] = 0.42f32 * field * (1.0f32 - h)
+        }
+    }
+    stamp_image(s, st, "KikuStamp")?
+}
+
+fn crest_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -0.04, -0.04, 0.04, 0.04)
+    ring(mut st, 1u32, 0.0, 0.0, 0.0255, 0.0056)
+    line(mut st, 1u32, -0.0255, 0.0, 0.0255, 0.0, 0.0028)
+    line(mut st, 1u32, 0.0, -0.0255, 0.0, 0.0255, 0.0028)
+    ring(mut st, 1u32, 0.0, 0.0, 0.0345, 0.0016)
+    let px = (st.u1 - st.u0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let rho = std.f32.sqrt(u * u + v * v)
+            let k = j * st.n + i
+            st.r[k] = 0.3f32 * clamp01((0.0372f32 - rho) / px + 0.5f32) * (1.0f32 - st.g[k])
+        }
+    }
+    stamp_image(s, st, "CrestStamp")?
+}
+
+pub fn build_marble(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let kiku = kiku_stamp(s)?
+    let crest = crest_stamp(s)?
+    let wax = make_mat(s, FoldSpec {
+        ink_col: baku.srgb(0.33, 0.018, 0.035),
+        ink_rough: 0.24,
+        relief: 1.0,
+        overlays: [Overlay { img: kiku, u0: -0.06, v0: -0.06, u1: 0.06, v1: 0.06, hemi: 1.0 }],
+        ..wax_spec("MarbleWax")
+    })?
+    let gold = make_mat(s, FoldSpec {
+        ink_col: baku.srgb(0.36, 0.22, 0.05),
+        ink_rough: 0.42,
+        relief: 1.0,
+        overlays: [Overlay { img: crest, u0: -0.04, v0: -0.04, u1: 0.04, v1: 0.04, hemi: -1.0 }],
+        ..gold_spec("MarbleGold")
+    })?
+    let root = marble_mesh(s, wax.mat, gold.mat)?
+    finish_piece(s, root, [wax, gold], "marble", true)?
+}

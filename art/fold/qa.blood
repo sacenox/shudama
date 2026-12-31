@@ -1,0 +1,63 @@
+use baku;
+
+pub struct Expect {
+    pub min: [f32; 3]
+    pub max: [f32; 3]
+    pub tol: f32 = 0.004
+    pub max_tris: u64 = 12000u64
+    pub radius: f32 = 0.0
+}
+
+fn fmt3(a: [f32; 3]) -> str {
+    "[${a[0]},${a[1]},${a[2]}]"
+}
+
+pub fn check_glb(s: baku.Scene, name: str) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let _ = s.import_glb("web/models/${name}.glb")?
+    let lo = [1e9f32, 1e9f32, 1e9f32]
+    let hi = [-1e9f32, -1e9f32, -1e9f32]
+    let tris = 0u64
+    let verts = 0u64
+    let meshes = 0u64
+    let rmax = 0.0f32
+    let rmin = 1e9f32
+    for o in s.scene_objects()? {
+        if o.kind()? == .Mesh {
+            meshes = meshes + 1u64
+            let b = o.bounds()?
+            for c in 0u64..3u64 {
+                if b.min[c] < lo[c] { lo[c] = b.min[c] }
+                if b.max[c] > hi[c] { hi[c] = b.max[c] }
+            }
+            let mc = o.mesh_counts()?
+            tris = tris + mc.tris
+            verts = verts + mc.verts
+            let md = o.read_mesh()?
+            let np = md.positions.len() / 3u64
+            for i in 0u64..np {
+                let x = md.positions[i * 3u64]
+                let y = md.positions[i * 3u64 + 1u64]
+                let z = md.positions[i * 3u64 + 2u64]
+                let r = std.f32.sqrt(x * x + y * y + z * z)
+                if r > rmax { rmax = r }
+                if r < rmin { rmin = r }
+            }
+        }
+    }
+    let gmin = [lo[0], lo[2], -hi[1]]
+    let gmax = [hi[0], hi[2], -lo[1]]
+    let e = expect_for(name)
+    let fails: Vec<str> = []
+    if meshes != 1u64 { fails.push("meshes_${meshes}") }
+    if s.materials()?.len() != 1u64 { fails.push("materials") }
+    if tris == 0u64 || tris > e.max_tris { fails.push("tris_${tris}") }
+    for c in 0u64..3u64 {
+        if std.f32.abs(gmin[c] - e.min[c]) > e.tol { fails.push("min${c}_${gmin[c]}_vs_${e.min[c]}") }
+        if std.f32.abs(gmax[c] - e.max[c]) > e.tol { fails.push("max${c}_${gmax[c]}_vs_${e.max[c]}") }
+    }
+    if e.radius > 0.0f32 && std.f32.abs(rmax - e.radius) > 0.0005f32 { fails.push("radius_${rmax}_vs_${e.radius}") }
+    let status = if fails.len() == 0u64 { "PASS" } else { "FAIL(${std.text.join(fails, ",")})" }
+    let size = [gmax[0] - gmin[0], gmax[1] - gmin[1], gmax[2] - gmin[2]]
+    let report = "${name}: status=${status} tris=${tris} verts=${verts} size_xyz=${fmt3(size)} glb_min=${fmt3(gmin)} glb_max=${fmt3(gmax)} r_max=${rmax} r_min=${rmin}\n"
+    let _ = try { std.sys.write_text("build/qa/${name}.txt", report)? } catch { _ => () }
+}

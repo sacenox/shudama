@@ -1,0 +1,16 @@
+use baku;
+
+pub fn col_paper_hi() -> [f32; 3] { baku.srgb(0.949, 0.918, 0.863) }
+pub fn col_paper_lo() -> [f32; 3] { baku.srgb(0.886, 0.839, 0.753) }
+pub fn col_shadow_hi() -> [f32; 3] { baku.srgb(0.788, 0.729, 0.627) }
+pub fn col_shadow_lo() -> [f32; 3] { baku.srgb(0.659, 0.596, 0.494) }
+pub fn col_ink() -> [f32; 3] { baku.srgb(0.071, 0.071, 0.078) }
+pub fn col_ink_hi() -> [f32; 3] { baku.srgb(0.141, 0.141, 0.157) }
+pub fn col_wax_deep() -> [f32; 3] { baku.srgb(0.722, 0.078, 0.110) }
+pub fn col_wax_hi() -> [f32; 3] { baku.srgb(0.890, 0.149, 0.180) }
+pub fn col_wax_spec() -> [f32; 3] { baku.srgb(1.0, 0.353, 0.322) }
+pub fn col_wax_cavity() -> [f32; 3] { baku.srgb(0.416, 0.027, 0.051) }
+pub fn col_gold() -> [f32; 3] { baku.srgb(0.831, 0.635, 0.220) }
+pub fn col_gold_hi() -> [f32; 3] { baku.srgb(0.910, 0.745, 0.353) }
+pub fn col_sky_hi() -> [f32; 3] { baku.srgb(0.910, 0.902, 0.871) }
+pub fn col_sky_lo() -> [f32; 3] { baku.srgb(0.784, 0.812, 0.831) }
