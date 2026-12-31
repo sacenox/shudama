@@ -30,6 +30,8 @@ pub struct SimWorld {
     pub held_powerup_id: u32
     pub crane_timer: f32
     pub shield_timer: f32
+    pub missing_gems_timer: f32
+    pub missing_gems_chime_cd: f32
     pub last_countdown_stage: u32
     pub last_roll_speed: f32
     pub last_slide_speed: f32
@@ -176,6 +178,8 @@ pub fn SimWorld.init(mut w: SimWorld) {
     w.held_powerup_id = powerup_code(.None)
     w.crane_timer = 0.0
     w.shield_timer = 0.0
+    w.missing_gems_timer = 0.0
+    w.missing_gems_chime_cd = 0.0
     w.last_countdown_stage = 0
     w.last_roll_speed = 0.0
     w.last_slide_speed = 0.0
@@ -232,6 +236,8 @@ pub fn SimWorld.new() -> SimWorld {
         held_powerup_id: powerup_code(.None)
         crane_timer: 0.0
         shield_timer: 0.0
+        missing_gems_timer: 0.0
+        missing_gems_chime_cd: 0.0
         last_countdown_stage: 0
         last_roll_speed: 0.0
         last_slide_speed: 0.0
@@ -308,6 +314,8 @@ pub fn SimWorld.reset_run(mut w: SimWorld, start_countdown: bool) {
     w.set_held_powerup(.None)
     w.crane_timer = 0.0
     w.shield_timer = 0.0
+    w.missing_gems_timer = 0.0
+    w.missing_gems_chime_cd = 0.0
     w.last_countdown_stage = 0
     w.last_roll_speed = 0.0
     w.last_slide_speed = 0.0
@@ -467,6 +475,36 @@ priv fn compute_medal(run_sec: f32, par_sec: f32, gold_sec: f32) -> u32 {
     }
 }
 
+priv fn seg_point_dist_sq(a: gota.math.Vec3, b: gota.math.Vec3, p: gota.math.Vec3) -> f32 {
+    let ab = b.sub(a)
+    let len_sq = ab.len_sq()
+    if len_sq < 1.0e-8 {
+        return a.dist_sq(p)
+    }
+    let t = gota.math.clampf(p.sub(a).dot(ab) / len_sq, 0.0, 1.0)
+    a.add(ab.scale(t)).dist_sq(p)
+}
+
+priv fn seg_hits_aabb(a: gota.math.Vec3, b: gota.math.Vec3, box_b: gota.physics.Aabb) -> bool {
+    if box_b.contains(a) || box_b.contains(b) {
+        return true
+    }
+    let delta = b.sub(a)
+    let len = delta.len()
+    if len < 1.0e-5 {
+        return false
+    }
+    box_b.ray_hit(a, delta.scale(1.0 / len), len) is .Some(_)
+}
+
+priv fn finish_trigger_hit(finish_pos: gota.math.Vec3, prev_pos: gota.math.Vec3, pos: gota.math.Vec3, radius: f32) -> bool {
+    let bounds = gota.physics.Aabb.from_min_max(
+        gota.math.vec3(finish_pos.x - 1.95 - radius, finish_pos.y - 0.50 - radius, finish_pos.z - 1.85 - radius),
+        gota.math.vec3(finish_pos.x + 1.95 + radius, finish_pos.y + 4.20 + radius, finish_pos.z + 1.85 + radius),
+    )
+    seg_hits_aabb(prev_pos, pos, bounds)
+}
+
 pub fn SimWorld.step_tick(
     mut w: SimWorld,
     move_dir: gota.math.Vec3,
@@ -577,6 +615,12 @@ pub fn SimWorld.step_tick(
         w.bonus_time_left = gota.math.maxf(0.0, w.bonus_time_left - dt)
     } else {
         w.run_time += dt
+    }
+    if w.missing_gems_timer > 0.0 {
+        w.missing_gems_timer = gota.math.maxf(0.0, w.missing_gems_timer - dt)
+    }
+    if w.missing_gems_chime_cd > 0.0 {
+        w.missing_gems_chime_cd = gota.math.maxf(0.0, w.missing_gems_chime_cd - dt)
     }
 
     if w.ghost_tick_counter == 0 {
@@ -755,10 +799,13 @@ pub fn SimWorld.step_tick(
     for i in 0u64..w.course.gem_count.to_u64() {
         let g = w.course.gems[i]
         if !g.active || g.collected { continue }
-        let trig = gota.physics.TriggerVolume.Sphere { center: g.pos, radius: 0.42 }
-        if trig.overlaps_sphere(w.body.pos, w.body.radius) {
+        let reach = 0.50 + w.body.radius
+        if seg_point_dist_sq(w.body.prev_pos, w.body.pos, g.pos) <= reach * reach {
             w.course.gems[i].collected = true
             w.gems_collected += 1
+            if w.gems_collected >= w.course.gem_count {
+                w.missing_gems_timer = 0.0
+            }
             ev.picked_gem = true
             ev.event_pos = g.pos
             ev.event_normal = g.up
@@ -808,14 +855,9 @@ pub fn SimWorld.step_tick(
         }
     }
 
-    if w.gems_collected >= w.course.gem_count {
-        let fin_trig = gota.physics.TriggerVolume.Cylinder {
-            base: w.course.finish_pos
-            up: gota.math.vec3(0.0, 1.0, 0.0)
-            radius: 1.7
-            height: 4.8
-        }
-        if fin_trig.overlaps_sphere(w.body.pos, w.body.radius) {
+    if finish_trigger_hit(w.course.finish_pos, w.body.prev_pos, w.body.pos, w.body.radius) {
+        if w.gems_collected >= w.course.gem_count {
+            w.missing_gems_timer = 0.0
             w.set_mode(.Finish)
             w.mode_timer = 0.0
             let run_ms = (w.run_time * 1000.0 + 0.5).to_u32()
@@ -848,6 +890,14 @@ pub fn SimWorld.step_tick(
             ev.event_pos = w.course.finish_pos.add(gota.math.vec3(0.0, 1.4, 0.0))
             ev.event_normal = gota.math.vec3(0.0, 1.0, 0.0)
             return ev
+        } else {
+            w.missing_gems_timer = MISSING_GEMS_PROMPT_SEC
+            if w.missing_gems_chime_cd <= 0.0 {
+                w.missing_gems_chime_cd = MISSING_GEMS_CHIME_CD_SEC
+                ev.finish_locked = true
+                ev.event_pos = w.course.finish_pos.add(gota.math.vec3(0.0, 1.4, 0.0))
+                ev.event_normal = gota.math.vec3(0.0, 1.0, 0.0)
+            }
         }
     }
 

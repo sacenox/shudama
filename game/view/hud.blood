@@ -89,6 +89,27 @@ priv fn format_slash_total(total: u32, mut buf: [u8]) -> u64 {
     n
 }
 
+priv fn push_ascii(mut buf: [u8], n: u64, src: str) -> u64 {
+    let out = n
+    let slen = src.len()
+    for i in 0u64..slen {
+        if out >= buf.len { break }
+        buf[out] = src.byte(i)
+        out += 1
+    }
+    out
+}
+
+priv fn format_missing_gems(got: u32, total: u32, mut buf: [u8]) -> u64 {
+    let n: u64 = 0
+    n = push_ascii(mut buf, n, "COLLECT ALL GEMS TO FINISH (")
+    n = push_digits(mut buf, n, got, 1)
+    n = push_ascii(mut buf, n, " / ")
+    n = push_digits(mut buf, n, total, 1)
+    n = push_ch(mut buf, n, 41u8)
+    n
+}
+
 priv fn format_signed_delta(sec: f32, mut buf: [u8]) -> u64 {
     let n: u64 = 0
     let sign_ch: u8 = if sec < 0.0 { 45u8 } else { 43u8 }
@@ -699,11 +720,32 @@ pub fn render_ui(
             let ui_off = w.data_len.to_u32()
             let ui_cnt: u32 = 0
 
+            let show_missing_gems = (sim.mode() is .Playing) && sim.missing_gems_timer > 0.0 && sim.gems_collected < sim.course.gem_count
+            let mg_buf = [0u8; 48]
+            let mg_len: u64 = if show_missing_gems {
+                format_missing_gems(sim.gems_collected, sim.course.gem_count, mut mg_buf)
+            } else {
+                0
+            }
+            let mg_fsz = 16.0 * s
+            let mg_tw = if show_missing_gems { gota.font.text_width_bytes(atlas, mg_buf, mg_len, mg_fsz) } else { 0.0 }
+            let mg_w = mg_tw + 74.0 * s
+            let mg_h = 44.0 * s
+            let mg_x = (fw - mg_w) * 0.5
+            let mg_y = tm_y + tm_h + 36.0 * s
+            let mg_fade = gota.math.clampf(sim.missing_gems_timer / 0.40, 0.0, 1.0)
+            let mg_pulse = 0.92 + 0.08 * gota.math.sinf(time_sec * 10.0)
+
             ui_cnt += push_shadow_sprite(mut w, mut data, gem_x, gem_y, gem_w, gem_h, 0.390625, 0.0, 0.765625, 0.15625, 4.0 * s, 5.0 * s, 0.24)
             if w.push_ui_sprite(mut data, gem_x, gem_y, gem_w, gem_h, 0.390625, 0.0, 0.765625, 0.15625, 1.0, 1.0, 1.0, 0.99) { ui_cnt += 1 }
 
             ui_cnt += push_shadow_sprite(mut w, mut data, tm_x, tm_y, tm_w, tm_h, 0.390625, 0.171875, 0.765625, 0.3125, 3.0 * s, 5.0 * s, 0.24)
             if w.push_ui_sprite(mut data, tm_x, tm_y, tm_w, tm_h, 0.390625, 0.171875, 0.765625, 0.3125, 1.0, 1.0, 1.0, 0.99) { ui_cnt += 1 }
+
+            if show_missing_gems {
+                ui_cnt += push_shadow_sprite(mut w, mut data, mg_x, mg_y, mg_w, mg_h, 0.390625, 0.328125, 0.765625, 0.4375, 4.0 * s, 6.0 * s, 0.30 * mg_fade)
+                if w.push_ui_sprite(mut data, mg_x, mg_y, mg_w, mg_h, 0.390625, 0.328125, 0.765625, 0.4375, mg_pulse, mg_pulse, mg_pulse, 0.98 * mg_fade) { ui_cnt += 1 }
+            }
 
             if sim.bonus_time_left > 0.0 {
                 let btag = "TIME FOLD PAUSE"
@@ -793,8 +835,13 @@ pub fn render_ui(
             let cw_num = gota.font.text_width_bytes(atlas, cbuf, clen, 38.0 * s)
             let sbuf = [0u8; 12]
             let slen = format_slash_total(sim.course.gem_count, mut sbuf)
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, cbuf, clen, gem_x + 56.0 * s, gem_y + 18.0 * s, gota.font.TextStyle.plain(38.0 * s, ink_r, ink_g, ink_b, 0.98))
+            let (gr, gg, gb): (f32, f32, f32) = if show_missing_gems { (red_r, red_g, red_b) } else { (ink_r, ink_g, ink_b) }
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, cbuf, clen, gem_x + 56.0 * s, gem_y + 18.0 * s, gota.font.TextStyle.plain(38.0 * s, gr, gg, gb, 0.98))
             q += gota.font.emit_text_bytes(atlas, mut w, mut data, sbuf, slen, gem_x + 62.0 * s + cw_num, gem_y + 27.0 * s, gota.font.TextStyle.plain(26.0 * s, 0.34, 0.32, 0.29, 0.86))
+
+            if show_missing_gems {
+                q += gota.font.emit_text_bytes(atlas, mut w, mut data, mg_buf, mg_len, mg_x + (mg_w - mg_tw) * 0.5, mg_y + 13.5 * s, gota.font.TextStyle.plain(mg_fsz, 0.98, 0.95, 0.90, 0.99 * mg_fade))
+            }
 
             let tbuf = [0u8; 16]
             let tlen = format_time_tenths(sim.run_time, mut tbuf)

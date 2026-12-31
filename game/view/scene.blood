@@ -179,9 +179,17 @@ priv fn emit_course_geometry(
     )
 
     let fin_m = gota.math.mat4_trs(c.finish_pos, c.finish_yaw, gota.math.ONE)
+    let fin_em_r: f32 = if sim.gems_collected >= c.gem_count {
+        0.04 + 0.03 * gota.math.sinf(time_sec * 4.2)
+    } else if sim.missing_gems_timer > 0.0 {
+        0.06 + 0.05 * gota.math.sinf(time_sec * 11.0)
+    } else {
+        0.0
+    }
+    let fin_em_g: f32 = if sim.gems_collected >= c.gem_count { 0.015 } else { 0.005 }
     w.emit_draw_asset(
         mut cmd, mut data, shudama.sim.ASSET_PROP_FINISH, 0xFFFFFFFFu32, 0, fin_m,
-        1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_PAPER,
+        1.0, 1.0, 1.0, 1.0, fin_em_r, fin_em_g, 0.004, SHADING_PAPER,
     )
 
     for i in 0u64..c.boost_count.to_u64() {

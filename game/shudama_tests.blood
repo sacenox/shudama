@@ -553,3 +553,124 @@ test "desk cards and medal slip buttons stay inside viewport across resolutions"
         assert(b2x + b2w < fw && b4x + b4w < fw && b4y + b4h < fh)
     }
 }
+
+test "high speed roll and jump through finish gate triggers finish on all courses and never oobs" {
+    let sim = shudama.sim.SimWorld.new()
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    for cid in 0u32..shudama.sim.COURSE_COUNT {
+        sim.load_course(cid, false)
+        sim.gems_collected = sim.course.gem_count
+        let fp = sim.course.finish_pos
+        sim.body.pos = gota.math.vec3(fp.x, fp.y + 0.22, fp.z + 3.2)
+        sim.body.prev_pos = sim.body.pos
+        sim.body.vel = gota.math.vec3(0.0, 0.0, -28.0)
+        let saw_fin = false
+        for _ in 0u32..240u32 {
+            let ev = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+            if ev.finished { saw_fin = true }
+            assert(!ev.went_oob)
+            assert(!(sim.mode() is .OutOfBounds))
+        }
+        assert(saw_fin)
+        assert(sim.mode() is .Finish)
+
+        sim.load_course(cid, false)
+        sim.gems_collected = sim.course.gem_count
+        let fp2 = sim.course.finish_pos
+        sim.body.pos = gota.math.vec3(fp2.x + 1.4, fp2.y + 2.6, fp2.z + 2.4)
+        sim.body.prev_pos = sim.body.pos
+        sim.body.vel = gota.math.vec3(0.0, 4.5, -24.0)
+        let saw_jump_fin = false
+        for _ in 0u32..240u32 {
+            let ev = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+            if ev.finished { saw_jump_fin = true }
+            assert(!ev.went_oob)
+            assert(!(sim.mode() is .OutOfBounds))
+        }
+        assert(saw_jump_fin)
+        assert(sim.mode() is .Finish)
+    }
+}
+
+test "missing gems at torii sets prompt emits chime and back rail prevents oob" {
+    let s = make_test_state()
+    let cmd = [0u32; 16384]
+    let data = [0.0f32; 65536]
+    let idx = [0u32; 16384]
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    s.sim.load_course(0, false)
+    s.sim.gems_collected = s.sim.course.gem_count - 1
+    let fp = s.sim.course.finish_pos
+    s.sim.body.pos = gota.math.vec3(fp.x, fp.y + 0.20, fp.z + 2.4)
+    s.sim.body.prev_pos = s.sim.body.pos
+    s.sim.body.vel = gota.math.vec3(0.0, 0.0, -10.0)
+    let locked_events: u32 = 0
+    for _ in 0u32..90u32 {
+        let ev = s.sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+        if ev.finish_locked { locked_events += 1 }
+        assert(!ev.finished)
+        assert(!ev.went_oob)
+        assert(s.sim.mode() is .Playing)
+    }
+    assert(locked_events == 1)
+    assert(s.sim.missing_gems_timer > 1.5)
+    assert(s.sim.body.pos.z > fp.z - 2.0)
+    let written = s.step(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(written > 10)
+    assert(has_ui_sprite_tex(cmd, written, shudama.view.TEX_UI))
+}
+
+test "course 01 ramp line and course 02 07 08 gap gems are all reachable" {
+    let sim = shudama.sim.SimWorld.new()
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+
+    sim.load_course(0, false)
+    for _ in 0u32..240u32 {
+        let _ = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+    }
+    assert(sim.course.gems[0].collected)
+    assert(sim.course.gems[1].collected)
+    assert(sim.course.gems[2].collected)
+    assert(sim.course.gems[3].collected)
+    assert(sim.gems_collected >= 4)
+
+    sim.load_course(1, false)
+    sim.body.pos = gota.math.vec3(8.0, 0.20, -12.0)
+    sim.body.prev_pos = sim.body.pos
+    for _ in 0u32..180u32 {
+        let _ = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+    }
+    assert(sim.course.gems[3].collected)
+
+    for use_crane in 0u32..2u32 {
+        sim.load_course(1, false)
+        sim.body.pos = gota.math.vec3(8.0, 2.20, -31.0)
+        sim.body.prev_pos = sim.body.pos
+        if use_crane == 1 { sim.crane_timer = 5.0 }
+        for _ in 0u32..180u32 {
+            let _ = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+        }
+        assert(sim.course.gems[6].collected)
+        assert(sim.course.gems[7].collected)
+
+        sim.load_course(6, false)
+        sim.body.pos = gota.math.vec3(12.0, 6.20, -26.5)
+        sim.body.prev_pos = sim.body.pos
+        if use_crane == 1 { sim.crane_timer = 5.0 }
+        for _ in 0u32..180u32 {
+            let _ = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+        }
+        assert(sim.course.gems[6].collected)
+        assert(sim.course.gems[7].collected)
+
+        sim.load_course(7, false)
+        sim.body.pos = gota.math.vec3(4.2, 2.20, -39.0)
+        sim.body.prev_pos = sim.body.pos
+        if use_crane == 1 { sim.crane_timer = 5.0 }
+        for _ in 0u32..180u32 {
+            let _ = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+        }
+        assert(sim.course.gems[8].collected)
+        assert(sim.course.gems[9].collected)
+    }
+}
