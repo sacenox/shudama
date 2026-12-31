@@ -10,21 +10,25 @@ pub struct CourseSpec {
     pub finish_pos: gota.math.Vec3
     pub finish_yaw: f32
     pub oob_y: f32
-    pub tiles: [TilePlacement; 48]
+    pub tiles: [TilePlacement; 72]
     pub tile_count: u32
-    pub platforms: [PlatformDef; 4]
+    pub platforms: [PlatformDef; 6]
     pub platform_count: u32
+    pub trapdoors: [TrapdoorProp; 8]
+    pub trapdoor_count: u32
+    pub mines: [MineProp; 10]
+    pub mine_count: u32
     pub gems: [GemProp; 16]
     pub gem_count: u32
-    pub boosts: [BoostPad; 8]
+    pub boosts: [BoostPad; 10]
     pub boost_count: u32
-    pub bumpers: [BumperProp; 8]
+    pub bumpers: [BumperProp; 10]
     pub bumper_count: u32
-    pub gravities: [GravitySeal; 8]
+    pub gravities: [GravitySeal; 10]
     pub gravity_count: u32
-    pub powerups: [PowerupPickup; 6]
+    pub powerups: [PowerupPickup; 8]
     pub powerup_count: u32
-    pub hourglasses: [HourglassPickup; 6]
+    pub hourglasses: [HourglassPickup; 8]
     pub hourglass_count: u32
 }
 
@@ -33,8 +37,38 @@ pub fn course_name(id: u32) -> str {
         "FIRST FOLD"
     } else if id == 1 {
         "INK SLALOM"
-    } else {
+    } else if id == 2 {
         "GRAVITY LOOP"
+    } else if id == 3 {
+        "WET CALLIGRAPHY"
+    } else if id == 4 {
+        "TEAR ALONG THE FOLD"
+    } else if id == 5 {
+        "URCHIN GAUNTLET"
+    } else if id == 6 {
+        "CRIMSON SPIRE"
+    } else {
+        "ORIGAMI CATHEDRAL"
+    }
+}
+
+pub fn course_short_name(id: u32) -> str {
+    if id == 0 {
+        "FIRST FOLD"
+    } else if id == 1 {
+        "INK SLALOM"
+    } else if id == 2 {
+        "GRAVITY LOOP"
+    } else if id == 3 {
+        "WET CALLIGRAPHY"
+    } else if id == 4 {
+        "TEAR THE FOLD"
+    } else if id == 5 {
+        "URCHIN GAUNTLET"
+    } else if id == 6 {
+        "CRIMSON SPIRE"
+    } else {
+        "CATHEDRAL"
     }
 }
 
@@ -43,8 +77,18 @@ pub fn course_code_label(id: u32) -> str {
         "01"
     } else if id == 1 {
         "02"
-    } else {
+    } else if id == 2 {
         "03"
+    } else if id == 3 {
+        "04"
+    } else if id == 4 {
+        "05"
+    } else if id == 5 {
+        "06"
+    } else if id == 6 {
+        "07"
+    } else {
+        "08"
     }
 }
 
@@ -53,8 +97,18 @@ pub fn course_par_gold(id: u32) -> (f32, f32) {
         (25.0, 18.0)
     } else if id == 1 {
         (32.0, 23.0)
-    } else {
+    } else if id == 2 {
         (30.0, 21.0)
+    } else if id == 3 {
+        (34.0, 24.0)
+    } else if id == 4 {
+        (36.0, 26.0)
+    } else if id == 5 {
+        (38.0, 27.0)
+    } else if id == 6 {
+        (42.0, 30.0)
+    } else {
+        (50.0, 36.0)
     }
 }
 
@@ -68,21 +122,25 @@ priv fn empty_course(id: u32, par_sec: f32, gold_sec: f32, start_pos: gota.math.
         finish_pos
         finish_yaw: 0.0
         oob_y
-        tiles: [EMPTY_TILE; 48]
+        tiles: [EMPTY_TILE; 72]
         tile_count: 0
-        platforms: [EMPTY_PLATFORM_DEF; 4]
+        platforms: [EMPTY_PLATFORM_DEF; 6]
         platform_count: 0
+        trapdoors: [EMPTY_TRAPDOOR; 8]
+        trapdoor_count: 0
+        mines: [EMPTY_MINE; 10]
+        mine_count: 0
         gems: [EMPTY_GEM; 16]
         gem_count: 0
-        boosts: [EMPTY_BOOST; 8]
+        boosts: [EMPTY_BOOST; 10]
         boost_count: 0
-        bumpers: [EMPTY_BUMPER; 8]
+        bumpers: [EMPTY_BUMPER; 10]
         bumper_count: 0
-        gravities: [EMPTY_GRAVITY_SEAL; 8]
+        gravities: [EMPTY_GRAVITY_SEAL; 10]
         gravity_count: 0
-        powerups: [EMPTY_POWERUP; 6]
+        powerups: [EMPTY_POWERUP; 8]
         powerup_count: 0
-        hourglasses: [EMPTY_HOURGLASS; 6]
+        hourglasses: [EMPTY_HOURGLASS; 8]
         hourglass_count: 0
     }
 }
@@ -190,6 +248,31 @@ priv fn add_platform(mut c: CourseSpec, a: gota.math.Vec3, b: gota.math.Vec3, pe
     c.platform_count += 1
 }
 
+priv fn add_trapdoor(mut c: CourseSpec, x: f32, y: f32, z: f32, yaw: f32) {
+    let idx = c.trapdoor_count.to_u64()
+    if idx >= MAX_TRAPDOORS { return }
+    c.trapdoors[idx] = TrapdoorProp {
+        pos: gota.math.vec3(x, y, z)
+        yaw
+        state: TRAP_CLOSED
+        timer: 0.0
+        angle: 0.0
+        active: true
+    }
+    c.trapdoor_count += 1
+}
+
+priv fn add_mine(mut c: CourseSpec, x: f32, y: f32, z: f32) {
+    let idx = c.mine_count.to_u64()
+    if idx >= MAX_MINES { return }
+    c.mines[idx] = MineProp {
+        pos: gota.math.vec3(x, y, z)
+        respawn_timer: 0.0
+        active: true
+    }
+    c.mine_count += 1
+}
+
 priv fn add_powerup(mut c: CourseSpec, x: f32, y: f32, z: f32, kind: PowerupKind) {
     let idx = c.powerup_count.to_u64()
     if idx >= MAX_POWERUPS { return }
@@ -264,7 +347,7 @@ pub fn build_course_ink_slalom() -> CourseSpec {
     add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
-    add_tile(mut c, .Curve, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Curve, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_INK_SLICK, false)
     add_tile(mut c, .Straight, 4.0, 0.0, -8.0, pi * 0.5, gota.physics.SURFACE_INK_SLICK, true)
     add_tile(mut c, .Curve, 8.0, 0.0, -8.0, pi, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 8.0, 0.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
@@ -345,35 +428,11 @@ pub fn build_course_gravity_loop() -> CourseSpec {
     add_bumper(mut c, 1.35, 0.0, -9.2, -0.25, 15.0)
 
     let b1 = gota.math.PI * 0.5
-    add_gravity(
-        mut c,
-        dx * 3.0,
-        rr - rr * gota.math.cosf(b1),
-        z_entry - rr * gota.math.sinf(b1),
-        gota.math.vec3(0.0, 0.0, 1.0),
-        b1,
-        1.45,
-    )
+    add_gravity(mut c, dx * 3.0, rr - rr * gota.math.cosf(b1), z_entry - rr * gota.math.sinf(b1), gota.math.vec3(0.0, 0.0, 1.0), b1, 1.45)
     let b2 = gota.math.PI
-    add_gravity(
-        mut c,
-        dx * 6.0,
-        rr - rr * gota.math.cosf(b2),
-        z_entry - rr * gota.math.sinf(b2),
-        gota.math.vec3(0.0, -1.0, 0.0),
-        b2,
-        1.45,
-    )
+    add_gravity(mut c, dx * 6.0, rr - rr * gota.math.cosf(b2), z_entry - rr * gota.math.sinf(b2), gota.math.vec3(0.0, -1.0, 0.0), b2, 1.45)
     let b3 = gota.math.PI * 1.5
-    add_gravity(
-        mut c,
-        dx * 9.0,
-        rr - rr * gota.math.cosf(b3),
-        z_entry - rr * gota.math.sinf(b3),
-        gota.math.vec3(0.0, 0.0, -1.0),
-        b3,
-        1.45,
-    )
+    add_gravity(mut c, dx * 9.0, rr - rr * gota.math.cosf(b3), z_entry - rr * gota.math.sinf(b3), gota.math.vec3(0.0, 0.0, -1.0), b3, 1.45)
     add_gravity(mut c, x_out, 0.0, -14.8, up, 0.0, 1.45)
 
     add_hourglass(mut c, x_out, 2.55, -23.6, 5.0)
@@ -395,12 +454,312 @@ pub fn build_course_gravity_loop() -> CourseSpec {
     c
 }
 
+pub fn build_course_wet_calligraphy() -> CourseSpec {
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    let c = empty_course(3, 34.0, 24.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(8.0, 2.0, -36.5), -12.0)
+    let pi = gota.math.PI
+
+    add_tile(mut c, .Straight, 0.0, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, 1.825, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -12.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, -1.825, 0.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Curve, 0.0, 0.0, -16.0, 0.0, gota.physics.SURFACE_INK_SLICK, false)
+    add_tile(mut c, .Straight, 4.0, 0.0, -16.0, pi * 0.5, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, 4.0, 0.0, -17.825, pi * 0.5, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Curve, 8.0, 0.0, -16.0, pi, gota.physics.SURFACE_INK_SLICK, false)
+    add_tile(mut c, .Straight, 8.0, 0.0, -20.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, 8.0, 0.0, -24.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 8.0, 2.0, -28.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, 6.175, 2.0, -28.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 9.825, 2.0, -28.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 8.0, 2.0, -32.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, 6.175, 2.0, -32.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 9.825, 2.0, -32.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 8.0, 2.0, -36.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_powerup(mut c, 0.0, 0.45, -4.0, .SuperSpeed)
+    add_powerup(mut c, 8.0, 2.45, -27.2, .SuperSpeed)
+    add_boost(mut c, 8.0, 0.0, -20.2, 0.0, 17.0)
+    add_bumper(mut c, 4.0, 0.0, -14.8, 0.2, 14.0)
+    add_hourglass(mut c, 8.0, 2.55, -29.2, 5.0)
+
+    add_gem(mut c, -0.6, 0.45, -8.0, up)
+    add_gem(mut c, 0.6, 0.45, -12.0, up)
+    add_gem(mut c, 0.3, 0.45, -16.2, up)
+    add_gem(mut c, 4.0, 0.45, -16.0, up)
+    add_gem(mut c, 8.2, 0.45, -16.4, up)
+    add_gem(mut c, 8.0, 1.50, -24.4, up)
+    add_gem(mut c, 7.3, 2.45, -31.0, up)
+    add_gem(mut c, 8.7, 2.45, -33.2, up)
+    c
+}
+
+pub fn build_course_tear_fold() -> CourseSpec {
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    let c = empty_course(4, 36.0, 26.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(8.0, 2.0, -36.5), -12.0)
+    let pi = gota.math.PI
+
+    add_tile(mut c, .Straight, 0.0, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_trapdoor(mut c, -1.0, 0.0, -8.0, 0.0)
+    add_trapdoor(mut c, 1.0, 0.0, -8.0, 0.0)
+    add_trapdoor(mut c, -1.0, 0.0, -10.0, 0.0)
+    add_trapdoor(mut c, 1.0, 0.0, -10.0, 0.0)
+
+    add_tile(mut c, .Straight, 0.0, 0.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, 0.0, 0.0, -16.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 2.0, -20.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_trapdoor(mut c, 0.0, 2.0, -24.0, 0.0)
+    add_trapdoor(mut c, 0.0, 2.0, -26.0, 0.0)
+
+    add_tile(mut c, .Straight, 0.0, 2.0, -28.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Curve, 0.0, 2.0, -32.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 4.0, 2.0, -32.0, pi * 0.5, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Curve, 8.0, 2.0, -32.0, pi, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 8.0, 2.0, -36.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_powerup(mut c, 0.0, 0.52, -4.0, .PaperSpring)
+    add_powerup(mut c, 0.0, 2.52, -20.2, .PaperSpring)
+    add_boost(mut c, 0.0, 0.0, -12.4, 0.0, 17.5)
+    add_bumper(mut c, -1.25, 2.0, -28.2, 0.2, 14.0)
+    add_hourglass(mut c, 1.15, 2.55, -20.2, 5.0)
+
+    add_gem(mut c, -0.7, 0.45, -7.0, up)
+    add_gem(mut c, 0.7, 0.45, -9.0, up)
+    add_gem(mut c, 0.0, 1.50, -16.4, up)
+    add_gem(mut c, 0.0, 2.50, -23.0, up)
+    add_gem(mut c, 0.0, 2.50, -25.0, up)
+    add_gem(mut c, 0.3, 2.45, -31.8, up)
+    add_gem(mut c, 4.0, 2.45, -32.0, up)
+    add_gem(mut c, 8.0, 2.45, -33.2, up)
+    c
+}
+
+pub fn build_course_urchin_gauntlet() -> CourseSpec {
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    let c = empty_course(5, 38.0, 27.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(0.0, 2.0, -42.5), -12.0)
+
+    add_tile(mut c, .Straight, 0.0, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, -1.825, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_platform(
+        mut c,
+        gota.math.vec3(0.0, -0.245, -15.6),
+        gota.math.vec3(0.0, -0.245, -18.4),
+        4.2,
+        0.0,
+    )
+
+    add_tile(mut c, .Straight, 0.0, 0.0, -22.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, 0.0, 0.0, -26.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 2.0, -30.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_trapdoor(mut c, 0.0, 2.0, -34.0, 0.0)
+    add_platform(
+        mut c,
+        gota.math.vec3(-1.2, 1.755, -35.8),
+        gota.math.vec3(1.2, 1.755, -35.8),
+        3.8,
+        0.25,
+    )
+    add_tile(mut c, .Straight, 0.0, 2.0, -38.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 2.0, -38.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 2.0, -38.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 2.0, -42.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_powerup(mut c, 0.0, 0.50, -3.5, .ShockAbsorber)
+    add_powerup(mut c, 0.0, 0.50, -21.2, .ShockAbsorber)
+    add_powerup(mut c, -1.1, 2.48, -29.6, .SuperSpeed)
+    add_boost(mut c, 0.0, 0.0, -12.2, 0.0, 15.0)
+    add_hourglass(mut c, 1.1, 0.55, -22.2, 5.0)
+
+    add_mine(mut c, 0.95, 0.0, -5.2)
+    add_mine(mut c, -0.95, 0.0, -7.8)
+    add_mine(mut c, 0.95, 0.0, -9.4)
+    add_mine(mut c, 0.0, 0.0, -12.8)
+    add_mine(mut c, -1.05, 0.0, -22.8)
+    add_mine(mut c, 1.05, 0.0, -22.8)
+    add_mine(mut c, 0.85, 2.0, -30.5)
+    add_mine(mut c, -0.85, 2.0, -38.4)
+
+    add_gem(mut c, -0.75, 0.45, -5.2, up)
+    add_gem(mut c, 0.0, 0.45, -8.5, up)
+    add_gem(mut c, 0.0, 0.55, -17.0, up)
+    add_gem(mut c, 0.0, 0.45, -22.8, up)
+    add_gem(mut c, 0.0, 1.50, -26.4, up)
+    add_gem(mut c, 0.0, 2.45, -30.5, up)
+    add_gem(mut c, 0.0, 2.55, -35.8, up)
+    add_gem(mut c, 0.65, 2.45, -38.8, up)
+    c
+}
+
+pub fn build_course_crimson_spire() -> CourseSpec {
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    let c = empty_course(6, 42.0, 30.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(12.0, 2.0, -40.5), -12.0)
+    let pi = gota.math.PI
+
+    add_tile(mut c, .Straight, 0.0, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 2.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Curve, 0.0, 2.0, -16.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, 4.0, 2.0, -16.0, -pi * 0.5, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 8.0, 4.0, -16.0, pi * 0.5, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Curve, 12.0, 4.0, -16.0, pi, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, 12.0, 4.0, -20.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 12.0, 6.0, -24.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 10.175, 6.0, -24.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 13.825, 6.0, -24.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 12.0, 6.0, -28.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_tile(mut c, .Straight, 12.0, 2.0, -36.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 10.175, 2.0, -36.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 13.825, 2.0, -36.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 12.0, 2.0, -40.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_boost(mut c, 0.0, 0.0, -4.2, 0.0, 17.5)
+    add_boost(mut c, 12.0, 6.0, -28.6, 0.0, 16.0)
+    add_bumper(mut c, 0.0, 2.0, -14.8, 0.25, 14.0)
+    add_gravity(mut c, 8.0, 4.0, -16.0, gota.math.vec3(-0.35, 0.94, 0.0), 0.0, 1.35)
+    add_gravity(mut c, 12.0, 6.0, -24.0, up, 0.0, 1.45)
+
+    add_powerup(mut c, 12.0, 6.52, -26.8, .OrigamiCrane)
+    add_powerup(mut c, 0.0, 2.52, -12.0, .PaperSpring)
+    add_hourglass(mut c, 8.0, 4.55, -16.0, 5.0)
+    add_hourglass(mut c, 11.1, 6.55, -24.2, 5.0)
+
+    add_gem(mut c, 0.0, 1.55, -8.5, up)
+    add_gem(mut c, 0.3, 2.45, -16.0, up)
+    add_gem(mut c, 4.4, 3.55, -16.0, up)
+    add_gem(mut c, 12.0, 4.45, -16.5, up)
+    add_gem(mut c, 12.0, 5.55, -20.5, up)
+    add_gem(mut c, 12.0, 6.45, -25.4, up)
+    add_gem(mut c, 12.0, 5.20, -31.4, up)
+    add_gem(mut c, 12.0, 3.70, -33.8, up)
+    c
+}
+
+pub fn build_course_origami_cathedral() -> CourseSpec {
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    let c = empty_course(7, 50.0, 36.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(4.2, 0.0, -56.5), -14.0)
+
+    add_tile(mut c, .Straight, 0.0, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
+    add_tile(mut c, .Rail, -1.825, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_trapdoor(mut c, -1.0, 0.0, -12.0, 0.0)
+    add_trapdoor(mut c, 1.0, 0.0, -12.0, 0.0)
+
+    add_tile(mut c, .Straight, 0.0, 0.0, -14.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    let rr = LOOP_RADIUS
+    let dx: f32 = 0.35
+    let z_entry: f32 = -16.0
+    let arc_z = rr * gota.math.sinf(gota.math.PI / 6.0)
+    let shear_x = dx / arc_z
+    for k in 0u32..12u32 {
+        let b = (gota.math.PI / 6.0) * k.to_f32()
+        let sx = dx * k.to_f32()
+        let sy = rr - rr * gota.math.cosf(b)
+        let sz = z_entry - rr * gota.math.sinf(b)
+        add_loop_tile(mut c, sx, sy, sz, b, shear_x)
+    }
+
+    let x_out = dx * 12.0
+    add_tile(mut c, .Straight, x_out, 0.0, -18.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, x_out, 0.0, -22.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, x_out - 1.825, 0.0, -22.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, x_out + 1.825, 0.0, -22.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_platform(
+        mut c,
+        gota.math.vec3(x_out, -0.245, -25.6),
+        gota.math.vec3(x_out, -0.245, -28.4),
+        4.4,
+        0.0,
+    )
+
+    add_tile(mut c, .Straight, x_out, 0.0, -32.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Ramp, x_out, 0.0, -36.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, x_out, 2.0, -40.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, x_out, 0.0, -52.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, x_out - 1.825, 0.0, -52.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, x_out + 1.825, 0.0, -52.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, x_out, 0.0, -56.0, 0.0, gota.physics.SURFACE_PAPER, false)
+
+    add_powerup(mut c, 0.0, 0.45, -4.0, .SuperSpeed)
+    add_powerup(mut c, x_out, 0.50, -18.5, .ShockAbsorber)
+    add_powerup(mut c, x_out, 2.52, -39.5, .OrigamiCrane)
+
+    add_boost(mut c, 0.0, 0.0, -14.4, 0.0, 22.5)
+    add_boost(mut c, x_out, 2.0, -41.0, 0.0, 16.5)
+
+    add_mine(mut c, x_out - 0.95, 0.0, -21.5)
+    add_mine(mut c, x_out + 0.95, 0.0, -22.8)
+    add_bumper(mut c, x_out - 1.2, 0.0, -32.2, 0.2, 14.0)
+    add_hourglass(mut c, x_out, 0.55, -22.1, 5.0)
+    add_hourglass(mut c, x_out + 1.1, 2.55, -40.0, 5.0)
+
+    let b1 = gota.math.PI * 0.5
+    add_gravity(mut c, dx * 3.0, rr - rr * gota.math.cosf(b1), z_entry - rr * gota.math.sinf(b1), gota.math.vec3(0.0, 0.0, 1.0), b1, 1.45)
+    let b2 = gota.math.PI
+    add_gravity(mut c, dx * 6.0, rr - rr * gota.math.cosf(b2), z_entry - rr * gota.math.sinf(b2), gota.math.vec3(0.0, -1.0, 0.0), b2, 1.45)
+    let b3 = gota.math.PI * 1.5
+    add_gravity(mut c, dx * 9.0, rr - rr * gota.math.cosf(b3), z_entry - rr * gota.math.sinf(b3), gota.math.vec3(0.0, 0.0, -1.0), b3, 1.45)
+    add_gravity(mut c, x_out, 0.0, -16.8, up, 0.0, 1.45)
+
+    add_gem(mut c, 0.0, 0.45, -8.0, up)
+    add_gem(mut c, 0.0, 0.45, -11.0, up)
+    let g_angles = [2.5f32, 6.0, 9.5]
+    for i in 0u64..3u64 {
+        let kf = g_angles[i]
+        let ang = (gota.math.PI / 6.0) * kf
+        let n_in = gota.math.vec3(0.0, gota.math.cosf(ang), gota.math.sinf(ang)).normalize()
+        add_gem(mut c, dx * kf, rr - (rr - 0.48) * gota.math.cosf(ang), z_entry - (rr - 0.48) * gota.math.sinf(ang), n_in)
+    }
+    add_gem(mut c, x_out, 0.45, -22.2, up)
+    add_gem(mut c, x_out, 0.55, -27.0, up)
+    add_gem(mut c, x_out, 1.55, -36.5, up)
+    add_gem(mut c, x_out, 2.00, -45.2, up)
+    add_gem(mut c, x_out, 1.25, -48.6, up)
+    c
+}
+
 pub fn build_course(id: u32) -> CourseSpec {
     if id == 0 {
         build_course_first_fold()
     } else if id == 1 {
         build_course_ink_slalom()
-    } else {
+    } else if id == 2 {
         build_course_gravity_loop()
+    } else if id == 3 {
+        build_course_wet_calligraphy()
+    } else if id == 4 {
+        build_course_tear_fold()
+    } else if id == 5 {
+        build_course_urchin_gauntlet()
+    } else if id == 6 {
+        build_course_crimson_spire()
+    } else {
+        build_course_origami_cathedral()
     }
 }

@@ -16,6 +16,13 @@ pub const ASSET_PROP_GRAVITY: u32 = 12
 pub const ASSET_PROP_CRANE: u32 = 13
 pub const ASSET_PROP_SPRING: u32 = 14
 pub const ASSET_PROP_HOURGLASS: u32 = 15
+pub const ASSET_PROP_MEDAL_GOLD: u32 = 16
+pub const ASSET_PROP_MEDAL_CRIMSON: u32 = 17
+pub const ASSET_PROP_TRAPDOOR: u32 = 18
+pub const ASSET_PROP_MINE: u32 = 19
+pub const ASSET_PROP_INK_SLICK: u32 = 20
+pub const ASSET_PROP_SPEED: u32 = 21
+pub const ASSET_PROP_SHIELD: u32 = 22
 
 pub const CUE_ROLL: u32 = 1
 pub const CUE_SLIDE: u32 = 2
@@ -33,24 +40,45 @@ pub const CUE_HOURGLASS: u32 = 13
 pub const CUE_FINISH: u32 = 14
 pub const CUE_OOB: u32 = 15
 pub const CUE_UI: u32 = 16
+pub const CUE_MINE: u32 = 17
+pub const CUE_TRAPDOOR: u32 = 18
+pub const CUE_SPEED: u32 = 19
+pub const CUE_SHIELD: u32 = 20
 
-pub const COURSE_COUNT: u32 = 3
-pub const MAX_TILES: u64 = 48
-pub const MAX_PLATFORMS: u64 = 4
+pub const COURSE_COUNT: u32 = 8
+pub const MAX_TILES: u64 = 72
+pub const MAX_PLATFORMS: u64 = 6
+pub const MAX_TRAPDOORS: u64 = 8
+pub const MAX_KINEMATIC_BOXES: u64 = 14
+pub const MAX_MINES: u64 = 10
 pub const MAX_GEMS: u64 = 16
-pub const MAX_BOOSTS: u64 = 8
-pub const MAX_BUMPERS: u64 = 8
-pub const MAX_GRAVITIES: u64 = 8
-pub const MAX_POWERUPS: u64 = 6
-pub const MAX_HOURGLASSES: u64 = 6
+pub const MAX_BOOSTS: u64 = 10
+pub const MAX_BUMPERS: u64 = 10
+pub const MAX_GRAVITIES: u64 = 10
+pub const MAX_POWERUPS: u64 = 8
+pub const MAX_HOURGLASSES: u64 = 8
 
 pub const LOOP_RADIUS: f32 = 4.5836624
 pub const COUNTDOWN_SEC: f32 = 3.5
 pub const OOB_FREEZE_SEC: f32 = 2.0
 pub const CRANE_DURATION_SEC: f32 = 5.0
+pub const SHIELD_DURATION_SEC: f32 = 5.0
 pub const POWERUP_RESPAWN_SEC: f32 = 7.0
+pub const MINE_RESPAWN_SEC: f32 = 5.0
 pub const GRAVITY_COOLDOWN_SEC: f32 = 1.6
 pub const BOOST_COOLDOWN_SEC: f32 = 0.22
+
+pub const TRAP_CLOSED: u32 = 0
+pub const TRAP_SHIVER: u32 = 1
+pub const TRAP_OPENING: u32 = 2
+pub const TRAP_OPEN: u32 = 3
+pub const TRAP_CLOSING: u32 = 4
+
+pub const TRAP_SHIVER_SEC: f32 = 0.35
+pub const TRAP_OPEN_DUR_SEC: f32 = 0.28
+pub const TRAP_HOLD_OPEN_SEC: f32 = 3.0
+pub const TRAP_CLOSE_DUR_SEC: f32 = 0.24
+pub const TRAP_OPEN_ANGLE: f32 = 1.48
 
 pub const MEDAL_NONE: u32 = 0
 pub const MEDAL_FINISHED: u32 = 1
@@ -71,6 +99,8 @@ pub enum PowerupKind {
     None
     OrigamiCrane
     PaperSpring
+    SuperSpeed
+    ShockAbsorber
 }
 
 @derive(Copy)
@@ -154,6 +184,46 @@ pub const EMPTY_PLATFORM_DEF: PlatformDef = PlatformDef {
     period: 4.0
     phase: 0.0
     surface_id: gota.physics.SURFACE_PAPER
+    active: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct TrapdoorProp {
+    pub pos: gota.math.Vec3
+    pub yaw: f32
+    pub state: u32
+    pub timer: f32
+    pub angle: f32
+    pub active: bool
+}
+
+pub const EMPTY_TRAPDOOR: TrapdoorProp = TrapdoorProp {
+    pos: gota.math.ZERO
+    yaw: 0.0
+    state: TRAP_CLOSED
+    timer: 0.0
+    angle: 0.0
+    active: false
+}
+
+pub fn TrapdoorProp.deck_center(t: TrapdoorProp) -> gota.math.Vec3 {
+    let s = gota.math.sinf(t.yaw)
+    let c = gota.math.cosf(t.yaw)
+    gota.math.vec3(t.pos.x + s, t.pos.y - 0.09, t.pos.z + c)
+}
+
+@repr(C)
+@derive(Copy)
+pub struct MineProp {
+    pub pos: gota.math.Vec3
+    pub respawn_timer: f32
+    pub active: bool
+}
+
+pub const EMPTY_MINE: MineProp = MineProp {
+    pos: gota.math.ZERO
+    respawn_timer: 0.0
     active: false
 }
 
@@ -282,9 +352,12 @@ pub struct TickEvents {
     pub jumped: bool
     pub hit_bumper: bool
     pub hit_boost: bool
+    pub hit_mine: bool
+    pub mine_blocked: bool
+    pub triggered_trapdoor: bool
     pub picked_gem: bool
     pub picked_powerup: bool
-    pub used_powerup: bool
+    pub used_powerup_kind: u32
     pub picked_hourglass: bool
     pub flipped_gravity: bool
     pub finished: bool
@@ -299,9 +372,12 @@ pub const EMPTY_TICK_EVENTS: TickEvents = TickEvents {
     jumped: false
     hit_bumper: false
     hit_boost: false
+    hit_mine: false
+    mine_blocked: false
+    triggered_trapdoor: false
     picked_gem: false
     picked_powerup: false
-    used_powerup: false
+    used_powerup_kind: 0
     picked_hourglass: false
     flipped_gravity: false
     finished: false
@@ -356,6 +432,8 @@ pub fn powerup_code(p: PowerupKind) -> u32 {
         .None => 0
         .OrigamiCrane => 1
         .PaperSpring => 2
+        .SuperSpeed => 3
+        .ShockAbsorber => 4
     }
 }
 
@@ -364,6 +442,10 @@ pub fn powerup_from_code(code: u32) -> PowerupKind {
         .OrigamiCrane
     } else if code == 2 {
         .PaperSpring
+    } else if code == 3 {
+        .SuperSpeed
+    } else if code == 4 {
+        .ShockAbsorber
     } else {
         .None
     }

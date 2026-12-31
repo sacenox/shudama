@@ -1,0 +1,73 @@
+namespace shudama.sim
+
+pub const GHOST_MAX_SAMPLES: u64 = 1800
+pub const GHOST_SAMPLE_DT: f32 = 0.05
+pub const GHOST_TICK_STRIDE: u32 = 6
+
+@repr(C)
+@derive(Copy)
+pub struct GhostSample {
+    pub pos: gota.math.Vec3
+    pub rot: gota.math.Quat
+}
+
+pub const EMPTY_GHOST_SAMPLE: GhostSample = GhostSample {
+    pos: gota.math.ZERO
+    rot: gota.math.NO_TURN
+}
+
+@repr(C)
+pub struct GhostTrack {
+    pub samples: [GhostSample; 1800]
+    pub count: u32
+    pub time_ms: u32
+}
+
+pub fn GhostTrack.empty() -> GhostTrack {
+    GhostTrack {
+        samples: [EMPTY_GHOST_SAMPLE; 1800]
+        count: 0
+        time_ms: 0
+    }
+}
+
+pub fn GhostTrack.clear(mut g: GhostTrack) {
+    g.count = 0
+    g.time_ms = 0
+}
+
+pub fn GhostTrack.push(mut g: GhostTrack, pos: gota.math.Vec3, rot: gota.math.Quat) {
+    let idx = g.count.to_u64()
+    if idx >= GHOST_MAX_SAMPLES { return }
+    g.samples[idx] = GhostSample { pos, rot }
+    g.count += 1
+}
+
+pub fn GhostTrack.copy_from(mut dst: GhostTrack, src: GhostTrack) {
+    let n = std.num.min(src.count.to_u64(), GHOST_MAX_SAMPLES)
+    for i in 0u64..n {
+        dst.samples[i] = src.samples[i]
+    }
+    dst.count = n.to_u32()
+    dst.time_ms = src.time_ms
+}
+
+pub fn GhostTrack.sample_at(g: GhostTrack, t_sec: f32) -> Option<GhostSample> {
+    if g.count == 0 { return .None }
+    if g.count == 1 || t_sec <= 0.0 {
+        return .Some(g.samples[0])
+    }
+    let fidx = t_sec / GHOST_SAMPLE_DT
+    let last = (g.count - 1).to_u64()
+    let i0 = gota.math.floorf(fidx).to_u64()
+    if i0 >= last {
+        return .Some(g.samples[last])
+    }
+    let frac = gota.math.clampf(fidx - i0.to_f32(), 0.0, 1.0)
+    let a = g.samples[i0]
+    let b = g.samples[i0 + 1]
+    .Some(GhostSample {
+        pos: a.pos.lerp(b.pos, frac)
+        rot: gota.math.quat_slerp(a.rot, b.rot, frac)
+    })
+}
