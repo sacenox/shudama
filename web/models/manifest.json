@@ -14,5 +14,12 @@
   { "id": 12, "path": "models/prop-gravity.glb" },
   { "id": 13, "path": "models/prop-crane.glb" },
   { "id": 14, "path": "models/prop-spring.glb" },
-  { "id": 15, "path": "models/prop-hourglass.glb" }
+  { "id": 15, "path": "models/prop-hourglass.glb" },
+  { "id": 16, "path": "models/prop-medal-gold.glb" },
+  { "id": 17, "path": "models/prop-medal-crimson.glb" },
+  { "id": 18, "path": "models/prop-trapdoor.glb" },
+  { "id": 19, "path": "models/prop-mine.glb" },
+  { "id": 20, "path": "models/prop-ink-slick.glb" },
+  { "id": 21, "path": "models/prop-speed.glb" },
+  { "id": 22, "path": "models/prop-shield.glb" }
 ]

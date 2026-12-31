@@ -369,6 +369,86 @@ priv fn gen_ui() -> Vec<f64> {
     out
 }
 
+priv fn gen_mine() -> Vec<f64> {
+    let n = (0.52 * SAMPLE_RATE.to_f64()).to_u64()
+    let rng = Rng.new(0xDEAD_BEEFu32)
+    let out = Vec.with_capacity<f64>(n)
+    let ph: f64 = 0.0
+    let lp: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SAMPLE_RATE.to_f64()
+        let f = 54.0 + 185.0 * std.f64.exp(-t * 18.0)
+        ph += TAU * f / SAMPLE_RATE.to_f64()
+        let boom = std.f64.sin(ph) * std.f64.exp(-t * 6.8) * 0.78
+        let w = rng.next_f64()
+        lp += 0.18 * (w - lp)
+        let crack = w * std.f64.exp(-t * 38.0) * 0.55
+        let debris = (w - lp) * std.f64.exp(-t * 9.0) * (0.5 + 0.5 * std.f64.sin(TAU * 42.0 * t)) * 0.28
+        out.push((boom + crack + debris) * std.f64.min(1.0, t * 520.0))
+    }
+    out
+}
+
+priv fn gen_trapdoor() -> Vec<f64> {
+    let n = (0.34 * SAMPLE_RATE.to_f64()).to_u64()
+    let rng = Rng.new(0x7421_9901u32)
+    let out = Vec.with_capacity<f64>(n)
+    let lp: f64 = 0.0
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SAMPLE_RATE.to_f64()
+        let f = 320.0 - 170.0 * (1.0 - std.f64.exp(-t * 9.0))
+        ph += TAU * f / SAMPLE_RATE.to_f64()
+        let w = rng.next_f64()
+        lp += 0.28 * (w - lp)
+        let creak = std.f64.sin(ph) * std.f64.exp(-t * 11.0) * 0.48
+        let rip = (w - lp) * std.f64.exp(-t * 22.0) * 0.42
+        let clack = if t > 0.14 {
+            let dt = t - 0.14
+            (std.f64.sin(TAU * 180.0 * dt) * 0.45 + lp * 0.35) * std.f64.exp(-dt * 42.0)
+        } else {
+            0.0
+        }
+        out.push((creak + rip + clack) * std.f64.min(1.0, t * 480.0))
+    }
+    out
+}
+
+priv fn gen_speed() -> Vec<f64> {
+    let n = (0.44 * SAMPLE_RATE.to_f64()).to_u64()
+    let rng = Rng.new(0x59EE_D001u32)
+    let out = Vec.with_capacity<f64>(n)
+    let ph: f64 = 0.0
+    let lp: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SAMPLE_RATE.to_f64()
+        let f = 320.0 + 1150.0 * (1.0 - std.f64.exp(-t * 9.5))
+        ph += TAU * f / SAMPLE_RATE.to_f64()
+        let env = std.f64.exp(-t * 6.5) * std.f64.min(1.0, t * 280.0)
+        let w = rng.next_f64()
+        lp += 0.14 * (w - lp)
+        let brush = (w - lp) * env * 0.42
+        let flare = (std.f64.sin(ph) * 0.44 + std.f64.sin(ph * 1.5) * 0.24) * env
+        out.push(flare + brush)
+    }
+    out
+}
+
+priv fn gen_shield() -> Vec<f64> {
+    let n = (0.56 * SAMPLE_RATE.to_f64()).to_u64()
+    let out = Vec.with_capacity<f64>(n)
+    for i in 0u64..n {
+        let t = i.to_f64() / SAMPLE_RATE.to_f64()
+        let env = std.f64.exp(-t * 5.2) * std.f64.min(1.0, t * 320.0)
+        let mod_w = 1.0 + 0.08 * std.f64.sin(TAU * 11.0 * t)
+        let gong = (std.f64.sin(TAU * 293.66 * t) * 0.48
+            + std.f64.sin(TAU * 440.0 * t) * 0.30 * std.f64.exp(-t * 2.0)
+            + std.f64.sin(TAU * 880.0 * t) * 0.18 * std.f64.exp(-t * 4.5)) * mod_w
+        out.push(gong * env * 0.85)
+    }
+    out
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let dir = "../../web/audio"
@@ -389,7 +469,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         write_wav("$dir/finish.wav", gen_finish())?
         write_wav("$dir/oob.wav", gen_oob())?
         write_wav("$dir/ui.wav", gen_ui())?
-        std.sys.Stdio.write_out("Generated 16 Shudama SFX WAV files in $dir\n")?
+        write_wav("$dir/mine.wav", gen_mine())?
+        write_wav("$dir/trapdoor.wav", gen_trapdoor())?
+        write_wav("$dir/speed.wav", gen_speed())?
+        write_wav("$dir/shield.wav", gen_shield())?
+        std.sys.Stdio.write_out("Generated 20 Shudama SFX WAV files in $dir\n")?
         0
     }
 }

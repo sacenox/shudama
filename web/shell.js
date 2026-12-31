@@ -69,6 +69,7 @@ export async function bootGame(config) {
     audioOptions = {},
     shaders = {},
     pointerLock = false,
+    wantsPointerLock = null,
     onInit = null,
     assetOptions = null,
     onFrame = null,
@@ -137,6 +138,21 @@ export async function bootGame(config) {
     const fnInputLook = optFn('input_look');
     const fnInputPointerLock = optFn('input_pointer_lock');
     const fnInputGamepad = optFn('input_gamepad');
+    const fnWantsPointerLock = optFn('wants_pointer_lock');
+
+    function shouldLockPointer() {
+      if (typeof wantsPointerLock === 'function') {
+        return Boolean(wantsPointerLock(blood, statePtr));
+      }
+      if (!pointerLock) return false;
+      if (typeof blood.gota_wants_pointer_lock === 'function') {
+        return Boolean(blood.gota_wants_pointer_lock(statePtr));
+      }
+      if (fnWantsPointerLock) {
+        return Boolean(fnWantsPointerLock(statePtr));
+      }
+      return true;
+    }
 
     const stateBytes = fnStateBytes() >>> 0;
     const cmdCap = fnCmdCap() >>> 0;
@@ -307,7 +323,7 @@ export async function bootGame(config) {
 
     canvas.addEventListener('pointerdown', e => {
       audio.unlock();
-      if (pointerLock && document.pointerLockElement !== canvas) {
+      if (shouldLockPointer() && document.pointerLockElement !== canvas) {
         try {
           canvas.requestPointerLock?.();
         } catch {}
@@ -422,6 +438,11 @@ export async function bootGame(config) {
             idxCap,
           ) >>> 0,
         );
+        if (document.pointerLockElement === canvas && !shouldLockPointer()) {
+          try {
+            document.exitPointerLock?.();
+          } catch {}
+        }
         if (persistence && typeof persistence.isDirty === 'function' && persistence.isDirty(blood, statePtr)) {
           try {
             persistence.save?.(blood, statePtr);
