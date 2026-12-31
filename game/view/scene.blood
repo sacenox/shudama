@@ -2,17 +2,19 @@ namespace shudama.view
 
 pub const MESH_CLOUD_SEA: u32 = 1
 pub const MESH_DESK: u32 = 2
-pub const MESH_INK_SLICK: u32 = 3
+pub const MESH_SHADOW_DISC: u32 = 4
 pub const MESH_RIBBON: u32 = 10
 pub const MESH_PARTICLES: u32 = 11
 pub const MESH_DECALS: u32 = 12
 
 pub const SHADING_PAPER: f32 = gota.render.SHADING_CUSTOM_0
 pub const SHADING_WAX: f32 = gota.render.SHADING_CUSTOM_1
+pub const SHADING_GHOST: f32 = gota.render.SHADING_CUSTOM_2
+pub const SHADING_UI_STUDIO: f32 = gota.render.SHADING_CUSTOM_3
 
-pub const WORLD_SHADING_INK_SLICK: f32 = gota.render.SHADING_CUSTOM_0
 pub const WORLD_SHADING_WOOD_DESK: f32 = gota.render.SHADING_CUSTOM_1
 pub const WORLD_SHADING_CLOUD_SEA: f32 = gota.render.SHADING_CUSTOM_2
+pub const WORLD_SHADING_SHADOW_DISC: f32 = gota.render.SHADING_CUSTOM_3
 
 pub fn upload_static_meshes(
     mut w: gota.render.CmdWriter,
@@ -23,14 +25,14 @@ pub fn upload_static_meshes(
     let up = gota.math.vec3(0.0, 1.0, 0.0)
 
     let mb_cloud = gota.render.MeshBuilder.begin(w)
-    let r1: f32 = 200.0
+    let r1: f32 = 210.0
     mb_cloud.quad(
         mut w, mut data, mut idx,
         gota.math.vec3(-r1, -8.5, -r1),
         gota.math.vec3(-r1, -8.5, r1),
         gota.math.vec3(r1, -8.5, r1),
         gota.math.vec3(r1, -8.5, -r1),
-        up, 0.94, 0.92, 0.87, WORLD_SHADING_CLOUD_SEA,
+        up, 0.94, 0.90, 0.82, WORLD_SHADING_CLOUD_SEA,
     )
     mb_cloud.quad(
         mut w, mut data, mut idx,
@@ -38,7 +40,7 @@ pub fn upload_static_meshes(
         gota.math.vec3(-r1, -17.0, r1),
         gota.math.vec3(r1, -17.0, r1),
         gota.math.vec3(r1, -17.0, -r1),
-        up, 0.80, 0.84, 0.89, WORLD_SHADING_CLOUD_SEA,
+        up, 0.72, 0.78, 0.86, WORLD_SHADING_CLOUD_SEA,
     )
     mb_cloud.finish(mut w, mut cmd, MESH_CLOUD_SEA)
 
@@ -54,17 +56,16 @@ pub fn upload_static_meshes(
     )
     mb_desk.finish(mut w, mut cmd, MESH_DESK)
 
-    let mb_ink = gota.render.MeshBuilder.begin(w)
-    let s: f32 = 1.72
-    mb_ink.quad(
+    let mb_sh = gota.render.MeshBuilder.begin(w)
+    mb_sh.quad(
         mut w, mut data, mut idx,
-        gota.math.vec3(-s, 0.008, -s),
-        gota.math.vec3(-s, 0.008, s),
-        gota.math.vec3(s, 0.008, s),
-        gota.math.vec3(s, 0.008, -s),
-        up, 0.06, 0.06, 0.08, WORLD_SHADING_INK_SLICK,
+        gota.math.vec3(-1.0, 0.0, -1.0),
+        gota.math.vec3(-1.0, 0.0, 1.0),
+        gota.math.vec3(1.0, 0.0, 1.0),
+        gota.math.vec3(1.0, 0.0, -1.0),
+        up, 0.06, 0.05, 0.05, WORLD_SHADING_SHADOW_DISC,
     )
-    mb_ink.finish(mut w, mut cmd, MESH_INK_SLICK)
+    mb_sh.finish(mut w, mut cmd, MESH_SHADOW_DISC)
 }
 
 priv fn tile_asset_id(kind: shudama.sim.TileKind) -> u32 {
@@ -74,6 +75,16 @@ priv fn tile_asset_id(kind: shudama.sim.TileKind) -> u32 {
         .Curve => shudama.sim.ASSET_TRACK_CURVE
         .Rail => shudama.sim.ASSET_TRACK_RAIL
         .LoopSeg => shudama.sim.ASSET_TRACK_LOOP_SEG
+    }
+}
+
+priv fn powerup_asset_id(kind: shudama.sim.PowerupKind) -> u32 {
+    match kind {
+        .OrigamiCrane => shudama.sim.ASSET_PROP_CRANE
+        .PaperSpring => shudama.sim.ASSET_PROP_SPRING
+        .SuperSpeed => shudama.sim.ASSET_PROP_SPEED
+        .ShockAbsorber => shudama.sim.ASSET_PROP_SHIELD
+        .None => shudama.sim.ASSET_PROP_CRANE
     }
 }
 
@@ -97,20 +108,35 @@ priv fn emit_course_geometry(
             1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_PAPER,
         )
         if !is_shadow && tile.ink_slick {
-            w.emit_draw_mesh(
-                mut cmd, mut data, MESH_INK_SLICK, gota.render.FLAG_ALPHA_BLEND, model,
-                1.0, 1.0, 1.0, 0.90, 0.0, 0.0, 0.0, WORLD_SHADING_INK_SLICK,
+            let slick_m = gota.math.mat4_mul(model, gota.math.mat4_translation(0.0, 0.004, 0.0))
+            w.emit_draw_asset(
+                mut cmd, mut data, shudama.sim.ASSET_PROP_INK_SLICK, 0xFFFFFFFFu32, 0, slick_m,
+                1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_PAPER,
             )
         }
     }
 
-    for i in 0u64..sim.platform_count.to_u64() {
-        if !sim.platforms[i].active { continue }
-        let ppos = sim.platforms[i].prev_pos.lerp(sim.platforms[i].pos, alpha)
+    for i in 0u64..c.platform_count.to_u64() {
+        if !c.platforms[i].active || !sim.kboxes[i].active { continue }
+        let ppos = sim.kboxes[i].prev_pos.lerp(sim.kboxes[i].pos, alpha)
         let model = gota.math.mat4_translation(ppos.x, ppos.y + 0.245, ppos.z)
         w.emit_draw_asset(
             mut cmd, mut data, shudama.sim.ASSET_TRACK_PLATFORM, 0xFFFFFFFFu32, 0, model,
             1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_PAPER,
+        )
+    }
+
+    for i in 0u64..c.trapdoor_count.to_u64() {
+        let td = c.trapdoors[i]
+        if !td.active { continue }
+        let tr = gota.math.mat4_translation(td.pos.x, td.pos.y, td.pos.z)
+        let ry = gota.math.mat4_rotation_y(td.yaw)
+        let rx = gota.math.mat4_rotation_x(td.angle)
+        let tm = gota.math.mat4_mul(tr, gota.math.mat4_mul(ry, rx))
+        let warn_em = if td.state == shudama.sim.TRAP_SHIVER { 0.14 } else { 0.0 }
+        w.emit_draw_asset(
+            mut cmd, mut data, shudama.sim.ASSET_PROP_TRAPDOOR, 0xFFFFFFFFu32, 0, tm,
+            1.0, 1.0, 1.0, 1.0, warn_em, 0.01, 0.01, SHADING_PAPER,
         )
     }
 
@@ -149,6 +175,22 @@ priv fn emit_course_geometry(
         w.emit_draw_asset(
             mut cmd, mut data, shudama.sim.ASSET_PROP_BUMPER, 0xFFFFFFFFu32, 0, bm,
             1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_PAPER,
+        )
+    }
+
+    for i in 0u64..c.mine_count.to_u64() {
+        let m = c.mines[i]
+        if !m.active || m.respawn_timer > 0.0 { continue }
+        let bob = 0.03 * gota.math.sinf(time_sec * 3.4 + i.to_f32() * 1.1)
+        let mm = gota.math.mat4_trs(
+            m.pos.add(gota.math.vec3(0.0, bob, 0.0)),
+            time_sec * 0.7 + i.to_f32(),
+            gota.math.ONE,
+        )
+        let pulse = 0.05 + 0.05 * gota.math.sinf(time_sec * 6.0 + i.to_f32())
+        w.emit_draw_asset(
+            mut cmd, mut data, shudama.sim.ASSET_PROP_MINE, 0xFFFFFFFFu32, 0, mm,
+            1.0, 1.0, 1.0, 1.0, pulse, 0.005, 0.005, SHADING_PAPER,
         )
     }
 
@@ -202,17 +244,13 @@ priv fn emit_course_geometry(
             let bob = 0.09 * gota.math.sinf(time_sec * 3.0 + i.to_f32() * 1.7)
             let pm = gota.math.mat4_trs(
                 pu.pos.add(gota.math.vec3(0.0, bob, 0.0)),
-                time_sec * 1.4 + i.to_f32(),
+                time_sec * 1.5 + i.to_f32(),
                 gota.math.vec3(1.15, 1.15, 1.15),
             )
-            let aid = match pu.kind() {
-                .OrigamiCrane => shudama.sim.ASSET_PROP_CRANE
-                .PaperSpring => shudama.sim.ASSET_PROP_SPRING
-                .None => shudama.sim.ASSET_PROP_CRANE
-            }
+            let aid = powerup_asset_id(pu.kind())
             w.emit_draw_asset(
                 mut cmd, mut data, aid, 0xFFFFFFFFu32, 0, pm,
-                1.0, 1.0, 1.0, 1.0, 0.02, 0.01, 0.01, SHADING_PAPER,
+                1.0, 1.0, 1.0, 1.0, 0.03, 0.01, 0.01, SHADING_PAPER,
             )
         }
     }
@@ -220,21 +258,69 @@ priv fn emit_course_geometry(
     let m_pos = sim.body.interpolated_pos(alpha)
     let m_rot = sim.body.interpolated_orient(alpha)
     let m_mat = gota.math.mat4_compose_trs(m_pos, m_rot, gota.math.ONE)
+    let shield_em = if sim.shield_timer > 0.0 { 0.14 } else { 0.03 }
     w.emit_draw_asset(
         mut cmd, mut data, shudama.sim.ASSET_MARBLE, 0xFFFFFFFFu32, 0, m_mat,
-        1.0, 1.0, 1.0, 1.0, 0.03, 0.002, 0.003, SHADING_WAX,
+        1.0, 1.0, 1.0, 1.0, shield_em, 0.005, 0.006, SHADING_WAX,
     )
 
-    if !is_shadow && sim.crane_timer > 0.0 {
-        let up = sim.gravity.up
-        let hover = m_pos.add(up.scale(0.55 + 0.05 * gota.math.sinf(time_sec * 9.0)))
-        let q_up = gota.math.quat_from_to(gota.math.vec3(0.0, 1.0, 0.0), up)
-        let q_spin = gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 5.0)
-        let flap = 1.0 + 0.14 * gota.math.sinf(time_sec * 16.0)
-        let cm = gota.math.mat4_compose_trs(hover, gota.math.quat_mul(q_up, q_spin), gota.math.vec3(1.15, flap, 1.15))
-        w.emit_draw_asset(
-            mut cmd, mut data, shudama.sim.ASSET_PROP_CRANE, 0xFFFFFFFFu32, 0, cm,
-            1.0, 1.0, 1.0, 1.0, 0.03, 0.02, 0.02, SHADING_PAPER,
+    if !is_shadow {
+        if sim.crane_timer > 0.0 {
+            let up = sim.gravity.up
+            let hover = m_pos.add(up.scale(0.55 + 0.05 * gota.math.sinf(time_sec * 9.0)))
+            let q_up = gota.math.quat_from_to(gota.math.vec3(0.0, 1.0, 0.0), up)
+            let q_spin = gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 5.0)
+            let flap = 1.0 + 0.14 * gota.math.sinf(time_sec * 16.0)
+            let cm = gota.math.mat4_compose_trs(hover, gota.math.quat_mul(q_up, q_spin), gota.math.vec3(1.15, flap, 1.15))
+            w.emit_draw_asset(
+                mut cmd, mut data, shudama.sim.ASSET_PROP_CRANE, 0xFFFFFFFFu32, 0, cm,
+                1.0, 1.0, 1.0, 1.0, 0.03, 0.02, 0.02, SHADING_PAPER,
+            )
+        }
+
+        if sim.shield_timer > 0.0 {
+            let up = sim.gravity.up
+            let q_up = gota.math.quat_from_to(gota.math.vec3(0.0, 1.0, 0.0), up)
+            let q_spin = gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 3.8)
+            let sm = gota.math.mat4_compose_trs(m_pos.sub(up.scale(0.03)), gota.math.quat_mul(q_up, q_spin), gota.math.vec3(0.78, 0.72, 0.78))
+            w.emit_draw_asset(
+                mut cmd, mut data, shudama.sim.ASSET_PROP_SHIELD, 0xFFFFFFFFu32, 0, sm,
+                1.0, 1.0, 1.0, 1.0, 0.14, 0.015, 0.015, SHADING_PAPER,
+            )
+        }
+
+        if sim.ghost_enabled && sim.pb_ghost.count >= 2 && (sim.mode() is .Playing) {
+            if sim.pb_ghost.sample_at(sim.run_time) is .Some(gs) {
+                let gm = gota.math.mat4_compose_trs(gs.pos, gs.rot, gota.math.ONE)
+                w.emit_draw_asset(
+                    mut cmd, mut data, shudama.sim.ASSET_MARBLE, 0xFFFFFFFFu32,
+                    gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_NO_DEPTH_WRITE,
+                    gm, 1.0, 1.0, 1.0, 0.65, 0.12, 0.02, 0.02, SHADING_GHOST,
+                )
+            }
+        }
+    }
+}
+
+priv fn emit_ground_contact_shadow(
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    sim: shudama.sim.SimWorld,
+    m_pos: gota.math.Vec3,
+) {
+    let down = sim.gravity.up.neg()
+    if sim.raycast(m_pos, down, 10.0) is .Some(hit) {
+        let h = gota.math.maxf(0.0, hit.t - sim.body.radius)
+        let rad = gota.math.lerpf(0.38, 0.18, gota.math.clampf(h / 5.5, 0.0, 1.0))
+        let op = gota.math.lerpf(0.68, 0.15, gota.math.clampf(h / 6.0, 0.0, 1.0))
+        let q = gota.math.quat_from_to(gota.math.vec3(0.0, 1.0, 0.0), hit.normal)
+        let p = hit.pos.add(hit.normal.scale(0.012))
+        let mat = gota.math.mat4_compose_trs(p, q, gota.math.vec3(rad, 1.0, rad))
+        w.emit_draw_mesh(
+            mut cmd, mut data, MESH_SHADOW_DISC,
+            gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_DOUBLE_SIDED | gota.render.FLAG_NO_DEPTH_WRITE,
+            mat, 1.0, 1.0, 1.0, op, 0.0, 0.0, 0.0, WORLD_SHADING_SHADOW_DISC,
         )
     }
 }
@@ -288,20 +374,20 @@ pub fn render_world_scene(
         2048.0,
     )
 
-    w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.0012, 0.68)
+    w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.0012, 0.72)
     emit_course_geometry(mut w, mut cmd, mut data, sim, alpha, time_sec, true)
 
-    w.emit_clear(mut cmd, mut data, 0.94, 0.91, 0.85, 1.0)
+    w.emit_clear(mut cmd, mut data, 0.94, 0.89, 0.80, 1.0)
     w.emit_camera(mut cmd, mut data, cam_out.view_proj, cam_out.position, time_sec, key_dir, 0.22, 0.0, 1.0)
 
     w.emit_skybox(
         mut cmd, mut data,
-        gota.math.vec3(0.980, 0.945, 0.875),
-        gota.math.vec3(0.925, 0.898, 0.838),
-        gota.math.vec3(0.675, 0.735, 0.795),
+        gota.math.vec3(0.965, 0.918, 0.822),
+        gota.math.vec3(0.922, 0.862, 0.760),
+        gota.math.vec3(0.560, 0.642, 0.738),
         key_dir,
-        gota.math.vec3(1.0, 0.96, 0.86),
-        0.85,
+        gota.math.vec3(1.0, 0.94, 0.80),
+        0.92,
     )
 
     let loff = w.data_len.to_u32()
@@ -315,14 +401,144 @@ pub fn render_world_scene(
         mut cmd, mut data, MESH_CLOUD_SEA,
         gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_DOUBLE_SIDED | gota.render.FLAG_NO_DEPTH_WRITE,
         gota.math.IDENTITY_MAT4,
-        1.0, 1.0, 1.0, 0.86, 0.0, 0.0, 0.0, WORLD_SHADING_CLOUD_SEA,
+        1.0, 1.0, 1.0, 0.90, 0.0, 0.0, 0.0, WORLD_SHADING_CLOUD_SEA,
     )
 
     emit_course_geometry(mut w, mut cmd, mut data, sim, alpha, time_sec, false)
+    emit_ground_contact_shadow(mut w, mut cmd, mut data, sim, focus)
 
     let _ = decals.emit_mesh(mut w, mut cmd, mut data, mut idx, MESH_DECALS)
     let _ = ribbon.emit_mesh(mut w, mut cmd, mut data, mut idx, cam_out.position, MESH_RIBBON)
     let _ = particles.emit_mesh(mut w, mut cmd, mut data, mut idx, cam_out.position, MESH_PARTICLES)
 
-    w.emit_post_process(mut cmd, mut data, 1.25, 0.12, 0.08, 1.02)
+    w.emit_post_process(mut cmd, mut data, 1.25, 0.12, 0.08, 1.03)
+}
+
+pub fn render_ui_3d_overlays(
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    sim: shudama.sim.SimWorld,
+    fw: f32,
+    fh: f32,
+    time_sec: f32,
+) {
+    w.emit_clear_depth(mut cmd)
+    let proj = gota.math.mat4_ortho(0.0, fw, 0.0, fh, -400.0, 400.0)
+    let cam_pos = gota.math.vec3(fw * 0.5, fh * 0.5, 600.0)
+    let key_dir = gota.math.vec3(-0.42, 0.65, 0.63).normalize()
+    w.emit_camera(mut cmd, mut data, proj, cam_pos, time_sec, key_dir, 0.25, 0.0, 1.0)
+    w.emit_lights(mut cmd, 0, w.data_len.to_u32())
+
+    match sim.mode() {
+        .CourseDesk => {
+            let hdr_y = 43.0
+            let drop_m = gota.math.mat4_compose_trs(
+                gota.math.vec3(fw * 0.5 + 96.0, fh - hdr_y, 0.0),
+                gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 1.1),
+                gota.math.vec3(54.0, 54.0, 54.0),
+            )
+            w.emit_draw_asset(
+                mut cmd, mut data, shudama.sim.ASSET_PROP_GEM, 0xFFFFFFFFu32, 0, drop_m,
+                1.0, 1.0, 1.0, 1.0, 0.04, 0.005, 0.005, SHADING_UI_STUDIO,
+            )
+
+            for cid in 0u32..shudama.sim.COURSE_COUNT {
+                let rec = sim.records[cid.to_u64()]
+                if rec.medal < shudama.sim.MEDAL_FINISHED { continue }
+                let (cx, cy, cw, ch) = desk_card_rect(fw, fh, cid)
+                let mx = cx + cw - 36.0
+                let my = cy + ch - 40.0
+                let aid = if rec.medal == shudama.sim.MEDAL_GOLD {
+                    shudama.sim.ASSET_PROP_MEDAL_GOLD
+                } else {
+                    shudama.sim.ASSET_PROP_MEDAL_CRIMSON
+                }
+                let q_y = gota.math.quat_axis_angle(0.0, 1.0, 0.0, 0.26 * gota.math.sinf(time_sec * 1.5 + cid.to_f32() * 0.8))
+                let q_x = gota.math.quat_axis_angle(1.0, 0.0, 0.0, -0.10)
+                let sc: f32 = 52.0
+                let mm = gota.math.mat4_compose_trs(
+                    gota.math.vec3(mx, fh - my, 0.0),
+                    gota.math.quat_mul(q_y, q_x),
+                    gota.math.vec3(sc, sc, sc),
+                )
+                w.emit_draw_asset(
+                    mut cmd, mut data, aid, 0xFFFFFFFFu32, 0, mm,
+                    1.0, 1.0, 1.0, 1.0, 0.02, 0.01, 0.005, SHADING_UI_STUDIO,
+                )
+            }
+        }
+        .Finish => {
+            let sw = gota.math.clampf(fw * 0.34, 370.0, 440.0)
+            let sh = gota.math.clampf(fh * 0.86, 535.0, 620.0)
+            let sy = (fh - sh) * 0.5
+            let cx = fw * 0.5
+            let my = sy + 68.0
+            let aid = if sim.last_medal == shudama.sim.MEDAL_GOLD {
+                shudama.sim.ASSET_PROP_MEDAL_GOLD
+            } else {
+                shudama.sim.ASSET_PROP_MEDAL_CRIMSON
+            }
+            let q_y = gota.math.quat_axis_angle(0.0, 1.0, 0.0, 0.30 * gota.math.sinf(time_sec * 1.4))
+            let q_x = gota.math.quat_axis_angle(1.0, 0.0, 0.0, -0.12)
+            let sc: f32 = 98.0
+            let mm = gota.math.mat4_compose_trs(
+                gota.math.vec3(cx, fh - my, 0.0),
+                gota.math.quat_mul(q_y, q_x),
+                gota.math.vec3(sc, sc, sc),
+            )
+            w.emit_draw_asset(
+                mut cmd, mut data, aid, 0xFFFFFFFFu32, 0, mm,
+                1.0, 1.0, 1.0, 1.0, 0.03, 0.015, 0.005, SHADING_UI_STUDIO,
+            )
+        }
+        _ => {
+            let gem_q = gota.math.quat_mul(
+                gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 1.3),
+                gota.math.quat_axis_angle(1.0, 0.0, 0.0, -0.12),
+            )
+            let gem_m = gota.math.mat4_compose_trs(
+                gota.math.vec3(48.0, fh - 49.0, 0.0),
+                gem_q,
+                gota.math.vec3(92.0, 92.0, 92.0),
+            )
+            w.emit_draw_asset(
+                mut cmd, mut data, shudama.sim.ASSET_PROP_GEM, 0xFFFFFFFFu32, 0, gem_m,
+                1.0, 1.0, 1.0, 1.0, 0.05, 0.005, 0.005, SHADING_UI_STUDIO,
+            )
+
+            let slot_cx = fw - 74.0
+            let slot_cy = fh - 82.0
+            let active_item = if sim.crane_timer > 0.0 {
+                shudama.sim.PowerupKind.OrigamiCrane
+            } else if sim.shield_timer > 0.0 {
+                shudama.sim.PowerupKind.ShockAbsorber
+            } else {
+                sim.held_powerup()
+            }
+            if !(active_item is .None) {
+                let aid = powerup_asset_id(active_item)
+                let (sc, tilt_x): (f32, f32) = match active_item {
+                    .OrigamiCrane => (74.0, 0.42)
+                    .PaperSpring => (96.0, 0.30)
+                    .SuperSpeed => (86.0, 0.45)
+                    .ShockAbsorber => (82.0, 0.65)
+                    .None => (70.0, 0.35)
+                }
+                let q = gota.math.quat_mul(
+                    gota.math.quat_axis_angle(1.0, 0.0, 0.0, tilt_x),
+                    gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 1.45 + 0.5),
+                )
+                let pm = gota.math.mat4_compose_trs(
+                    gota.math.vec3(slot_cx, fh - slot_cy, 0.0),
+                    q,
+                    gota.math.vec3(sc, sc, sc),
+                )
+                w.emit_draw_asset(
+                    mut cmd, mut data, aid, 0xFFFFFFFFu32, 0, pm,
+                    1.0, 1.0, 1.0, 1.0, 0.03, 0.01, 0.01, SHADING_UI_STUDIO,
+                )
+            }
+        }
+    }
 }

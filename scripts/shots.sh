@@ -40,7 +40,7 @@ tab set viewport "$WIDTH" "$HEIGHT" >/dev/null
 
 capture_shot() {
   shot_name="$1"
-  out_file="build/gate2-${shot_name}.png"
+  out_file="build/gate3-${shot_name}.png"
   tab open "${BASE_URL}/?shot=${shot_name}" >/dev/null
   tab eval "new Promise((resolve, reject) => {
     const deadline = performance.now() + 20000;
@@ -51,7 +51,7 @@ capture_shot() {
         return;
       }
       const h = window.__gota;
-      if (h && h.ready && h.assetsLoaded >= 16) {
+      if (h && h.ready && h.assetsLoaded >= 23) {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve('ready')));
         return;
       }
@@ -78,6 +78,7 @@ if [ "$#" -gt 0 ]; then
   done
 else
   capture_shot first-fold
+  capture_shot hazards
   capture_shot gravity-loop
   capture_shot course-desk
   capture_shot medal-slip

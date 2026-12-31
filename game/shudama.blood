@@ -1,69 +1,9 @@
 namespace shudama
 
 @repr(C)
-@derive(Copy)
-pub struct FlatChaseCam {
-    pub config: gota.camera.ChaseOrbitConfig
-    pub mode_id: u32
-    pub yaw: f32
-    pub pitch: f32
-    pub fov_rad: f32
-    pub grav_from: gota.math.Quat
-    pub grav_to: gota.math.Quat
-    pub grav_rot: gota.math.Quat
-    pub grav_t: f32
-    pub frozen_eye: gota.math.Vec3
-    pub last_eye: gota.math.Vec3
-}
-
-pub fn pack_cam(c: gota.camera.ChaseOrbitCamera) -> FlatChaseCam {
-    let mode_id: u32 = match c.mode {
-        .Follow => 0
-        .FinishOrbit => 1
-        .Frozen => 2
-    }
-    FlatChaseCam {
-        config: c.config
-        mode_id
-        yaw: c.yaw
-        pitch: c.pitch
-        fov_rad: c.fov_rad
-        grav_from: c.grav_from
-        grav_to: c.grav_to
-        grav_rot: c.grav_rot
-        grav_t: c.grav_t
-        frozen_eye: c.frozen_eye
-        last_eye: c.last_eye
-    }
-}
-
-pub fn unpack_cam(f: FlatChaseCam) -> gota.camera.ChaseOrbitCamera {
-    let mode: gota.camera.ChaseMode = if f.mode_id == 1 {
-        .FinishOrbit
-    } else if f.mode_id == 2 {
-        .Frozen
-    } else {
-        .Follow
-    }
-    gota.camera.ChaseOrbitCamera {
-        config: f.config
-        mode
-        yaw: f.yaw
-        pitch: f.pitch
-        fov_rad: f.fov_rad
-        grav_from: f.grav_from
-        grav_to: f.grav_to
-        grav_rot: f.grav_rot
-        grav_t: f.grav_t
-        frozen_eye: f.frozen_eye
-        last_eye: f.last_eye
-    }
-}
-
-@repr(C)
 pub struct State {
     pub sim: shudama.sim.SimWorld
-    pub cam: FlatChaseCam
+    pub cam: gota.camera.ChaseOrbitCamera
     pub input: gota.input.InputState
     pub ribbon: gota.vfx.RibbonTrail
     pub particles: gota.vfx.ParticlePool
@@ -87,6 +27,10 @@ priv fn configure_audio(mut q: gota.audio.SoundQueue) {
     q.configure(shudama.sim.CUE_BOOST, 0.12, 0.05, 0.05)
     q.configure(shudama.sim.CUE_BUMPER, 0.08, 0.06, 0.05)
     q.configure(shudama.sim.CUE_JUMP, 0.08, 0.05, 0.05)
+    q.configure(shudama.sim.CUE_MINE, 0.10, 0.06, 0.05)
+    q.configure(shudama.sim.CUE_TRAPDOOR, 0.12, 0.05, 0.04)
+    q.configure(shudama.sim.CUE_SPEED, 0.10, 0.04, 0.04)
+    q.configure(shudama.sim.CUE_SHIELD, 0.10, 0.04, 0.04)
     q.configure(shudama.sim.CUE_UI, 0.04, 0.04, 0.04)
 }
 
@@ -100,9 +44,9 @@ priv fn make_chase_cam() -> gota.camera.ChaseOrbitCamera {
 
 pub fn State.init(mut s: State) {
     s.sim = shudama.sim.SimWorld.new()
-    s.cam = pack_cam(make_chase_cam())
+    s.cam = make_chase_cam()
     s.input = gota.input.InputState.new()
-    s.ribbon = gota.vfx.RibbonTrail.new(0.08)
+    s.ribbon = gota.vfx.RibbonTrail.new(0.06)
     s.particles = gota.vfx.ParticlePool.new()
     s.decals = gota.vfx.DecalPool.new()
     s.audio = gota.audio.SoundQueue.new()
@@ -122,9 +66,7 @@ pub fn State.init(mut s: State) {
 pub fn State.start_course(mut s: State, course_id: u32) {
     s.frozen_shot = false
     s.sim.load_course(course_id, true)
-    let cam = unpack_cam(s.cam)
-    cam.reset(s.sim.course.start_yaw)
-    s.cam = pack_cam(cam)
+    s.cam.reset(s.sim.course.start_yaw)
     s.ribbon.clear()
     s.particles.clear()
     s.decals.clear()
@@ -135,13 +77,16 @@ pub fn State.start_course(mut s: State, course_id: u32) {
 pub fn State.restart_course(mut s: State) {
     s.frozen_shot = false
     s.sim.reset_run(true)
-    let cam = unpack_cam(s.cam)
-    cam.reset(s.sim.course.start_yaw)
-    s.cam = pack_cam(cam)
+    s.cam.reset(s.sim.course.start_yaw)
     s.ribbon.clear()
     s.particles.clear()
     s.decals.clear()
     let _ = s.audio.push(shudama.sim.CUE_UI, 0.65, 0.96, 0.0)
+}
+
+pub fn State.race_ghost(mut s: State) {
+    s.sim.ghost_enabled = true
+    s.restart_course()
 }
 
 pub fn State.open_desk(mut s: State) {
@@ -153,13 +98,33 @@ pub fn State.open_desk(mut s: State) {
     let _ = s.audio.push(shudama.sim.CUE_UI, 0.65, 0.92, 0.0)
 }
 
+priv fn seed_ink_trail(mut s: State, x: f32, y: f32, z_start: f32, z_end: f32, count: u32) {
+    for k in 0u32..count {
+        let t = k.to_f32() / gota.math.maxf(1.0, (count - 1).to_f32())
+        let z = gota.math.lerpf(z_start, z_end, t)
+        let wx = x + gota.math.sinf(t * 7.5) * 0.032
+        let rw = gota.math.lerpf(0.28, 0.38, t)
+        let _ = s.ribbon.push_point(gota.math.vec3(wx, y + 0.018, z), rw, 2.6, 0.015, 0.015, 0.018, 1.0)
+    }
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    let back = z_end + 0.45
+    s.decals.spawn(gota.math.vec3(x - 0.16, y, back), up, gota.math.vec3(-0.22, 0.0, -1.0), 0.026, 0.38, 6.0, 0.02, 0.02, 0.025, 0.92)
+    s.decals.spawn(gota.math.vec3(x + 0.16, y, back + 0.05), up, gota.math.vec3(0.22, 0.0, -1.0), 0.026, 0.36, 6.0, 0.02, 0.02, 0.025, 0.90)
+    s.decals.spawn(gota.math.vec3(x - 0.28, y, back - 0.12), up, gota.math.vec3(-0.36, 0.0, -1.0), 0.018, 0.24, 6.0, 0.02, 0.02, 0.025, 0.85)
+    s.decals.spawn(gota.math.vec3(x + 0.28, y, back - 0.14), up, gota.math.vec3(0.36, 0.0, -1.0), 0.018, 0.24, 6.0, 0.02, 0.02, 0.025, 0.85)
+    s.particles.spawn_burst(gota.math.vec3(x - 0.28, y + 0.14, back - 0.25), gota.math.vec3(-0.5, 0.9, 0.3), 10, 0.7, 2.0, 0.052, 0.018, 1.2, 4.0, 0.9, 0.86, 0.10, 0.13, 0.96, false)
+    s.particles.spawn_burst(gota.math.vec3(x + 0.28, y + 0.14, back - 0.25), gota.math.vec3(0.5, 0.9, 0.3), 10, 0.7, 2.0, 0.052, 0.018, 1.2, 4.0, 0.9, 0.86, 0.10, 0.13, 0.96, false)
+    s.particles.spawn_burst(gota.math.vec3(x, y + 0.08, back), gota.math.vec3(0.0, 0.8, 0.6), 12, 0.5, 1.6, 0.032, 0.012, 1.0, 5.0, 1.0, 0.02, 0.02, 0.025, 0.95, true)
+    let _ = s.particles.step(0.16)
+}
+
 pub fn State.apply_shot(mut s: State, shot_id: u32) {
     s.ribbon.clear()
     s.particles.clear()
     s.decals.clear()
     s.input.clear_all()
     s.loops.clear()
-    let cam = make_chase_cam()
+    s.cam = make_chase_cam()
 
     if shot_id == 1 {
         s.sim.load_course(0, false)
@@ -172,22 +137,10 @@ pub fn State.apply_shot(mut s: State, shot_id: u32) {
         s.sim.body.prev_orient = s.sim.body.orient
         s.sim.body.vel = gota.math.vec3(0.0, 0.0, -14.8)
         s.sim.body.grounded = true
-        cam.reset(-0.18)
-        cam.pitch = 0.36
-        cam.config.dist = 3.55
-        for k in 0u32..16u32 {
-            let z = 1.1 - k.to_f32() * 0.20
-            let x = gota.math.sinf(k.to_f32() * 0.42) * 0.04
-            let _ = s.ribbon.push_point(gota.math.vec3(x, 0.025, z), 0.18, 1.4, 0.04, 0.04, 0.05, 0.92)
-        }
-        s.decals.spawn(gota.math.vec3(-0.15, 0.0, -1.55), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(-0.18, 0.0, -1.0), 0.032, 0.44, 6.0, 0.04, 0.04, 0.05, 0.88)
-        s.decals.spawn(gota.math.vec3(0.14, 0.0, -1.60), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(0.18, 0.0, -1.0), 0.028, 0.42, 6.0, 0.04, 0.04, 0.05, 0.86)
-        s.decals.spawn(gota.math.vec3(-0.28, 0.0, -1.80), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(-0.32, 0.0, -1.0), 0.022, 0.28, 6.0, 0.04, 0.04, 0.05, 0.78)
-        s.decals.spawn(gota.math.vec3(0.28, 0.0, -1.82), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(0.32, 0.0, -1.0), 0.022, 0.28, 6.0, 0.04, 0.04, 0.05, 0.78)
-        s.particles.spawn_burst(gota.math.vec3(-0.30, 0.16, -1.85), gota.math.vec3(-0.4, 0.9, 0.3), 10, 0.7, 2.1, 0.055, 0.02, 1.2, 4.0, 0.9, 0.85, 0.10, 0.13, 0.96, false)
-        s.particles.spawn_burst(gota.math.vec3(0.30, 0.16, -1.85), gota.math.vec3(0.4, 0.9, 0.3), 10, 0.7, 2.1, 0.055, 0.02, 1.2, 4.0, 0.9, 0.85, 0.10, 0.13, 0.96, false)
-        s.particles.spawn_burst(gota.math.vec3(0.0, 0.08, -1.65), gota.math.vec3(0.0, 0.8, 0.6), 12, 0.6, 1.8, 0.038, 0.015, 1.0, 5.0, 1.0, 0.05, 0.05, 0.06, 0.92, true)
-        let _ = s.particles.step(0.16)
+        s.cam.reset(-0.18)
+        s.cam.pitch = 0.36
+        s.cam.config.dist = 3.55
+        seed_ink_trail(mut s, 0.0, 0.0, 1.2, -2.1, 22)
         s.frozen_shot = true
     } else if shot_id == 2 {
         s.sim.load_course(2, false)
@@ -200,28 +153,22 @@ pub fn State.apply_shot(mut s: State, shot_id: u32) {
         s.sim.body.prev_orient = s.sim.body.orient
         s.sim.body.vel = gota.math.vec3(0.0, 0.0, -17.5)
         s.sim.body.grounded = true
-        cam.reset(0.26)
-        cam.pitch = 0.08
-        cam.config.dist = 3.85
-        cam.config.look_over_up = 0.95
-        cam.fov_rad = 1.22
-        for k in 0u32..16u32 {
-            let z = 1.1 - k.to_f32() * 0.18
-            let _ = s.ribbon.push_point(gota.math.vec3(0.0, 0.025, z), 0.18, 1.4, 0.04, 0.04, 0.05, 0.92)
-        }
-        s.decals.spawn(gota.math.vec3(-0.15, 0.0, -1.35), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(-0.20, 0.0, -1.0), 0.032, 0.46, 6.0, 0.04, 0.04, 0.05, 0.88)
-        s.decals.spawn(gota.math.vec3(0.15, 0.0, -1.38), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(0.20, 0.0, -1.0), 0.030, 0.44, 6.0, 0.04, 0.04, 0.05, 0.86)
-        s.decals.spawn(gota.math.vec3(-0.28, 0.0, -1.58), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(-0.34, 0.0, -1.0), 0.022, 0.30, 6.0, 0.04, 0.04, 0.05, 0.78)
-        s.decals.spawn(gota.math.vec3(0.28, 0.0, -1.60), gota.math.vec3(0.0, 1.0, 0.0), gota.math.vec3(0.34, 0.0, -1.0), 0.022, 0.30, 6.0, 0.04, 0.04, 0.05, 0.78)
-        s.particles.spawn_burst(gota.math.vec3(-0.32, 0.16, -1.55), gota.math.vec3(-0.5, 0.9, 0.3), 11, 0.8, 2.2, 0.055, 0.02, 1.2, 4.0, 0.9, 0.86, 0.10, 0.13, 0.96, false)
-        s.particles.spawn_burst(gota.math.vec3(0.32, 0.16, -1.55), gota.math.vec3(0.5, 0.9, 0.3), 11, 0.8, 2.2, 0.055, 0.02, 1.2, 4.0, 0.9, 0.86, 0.10, 0.13, 0.96, false)
-        s.particles.spawn_burst(gota.math.vec3(0.0, 0.08, -1.35), gota.math.vec3(0.0, 0.8, 0.6), 12, 0.6, 1.9, 0.036, 0.015, 1.0, 5.0, 1.0, 0.05, 0.05, 0.06, 0.92, true)
-        let _ = s.particles.step(0.16)
+        s.cam.reset(0.26)
+        s.cam.pitch = 0.08
+        s.cam.config.dist = 3.85
+        s.cam.config.look_over_up = 0.95
+        s.cam.fov_rad = 1.22
+        seed_ink_trail(mut s, 0.0, 0.0, 1.3, -1.8, 22)
         s.frozen_shot = true
     } else if shot_id == 3 {
         s.sim.set_record(0, 17400, shudama.sim.MEDAL_GOLD)
         s.sim.set_record(1, 24100, shudama.sim.MEDAL_CRIMSON)
         s.sim.set_record(2, 20400, shudama.sim.MEDAL_GOLD)
+        s.sim.set_record(3, 25200, shudama.sim.MEDAL_CRIMSON)
+        s.sim.set_record(4, 24800, shudama.sim.MEDAL_GOLD)
+        s.sim.set_record(5, 29600, shudama.sim.MEDAL_CRIMSON)
+        s.sim.set_record(6, 0, shudama.sim.MEDAL_NONE)
+        s.sim.set_record(7, 0, shudama.sim.MEDAL_NONE)
         s.sim.set_mode(.CourseDesk)
         s.sim.selected_card = 2
         s.frozen_shot = true
@@ -233,21 +180,47 @@ pub fn State.apply_shot(mut s: State, shot_id: u32) {
         s.sim.gems_collected = s.sim.course.gem_count
         s.sim.last_medal = shudama.sim.MEDAL_GOLD
         s.sim.new_personal_best = true
+        s.sim.has_pb_delta = true
+        s.sim.pb_delta_sec = -1.28
         s.sim.body.pos = s.sim.course.finish_pos.add(gota.math.vec3(0.0, 0.25, 0.35))
         s.sim.body.prev_pos = s.sim.body.pos
-        cam.reset(0.52)
-        cam.pitch = 0.16
-        cam.config.dist = 7.4
-        cam.config.look_over_up = 1.15
-        cam.start_finish_orbit()
+        s.cam.reset(0.52)
+        s.cam.pitch = 0.16
+        s.cam.config.dist = 7.4
+        s.cam.config.look_over_up = 1.15
+        s.cam.start_finish_orbit()
         s.particles.spawn_burst(s.sim.course.finish_pos.add(gota.math.vec3(0.0, 1.5, 0.0)), gota.math.vec3(0.0, 1.0, 0.0), 48, 2.0, 5.5, 0.11, 0.04, 2.2, 3.5, 0.6, 0.85, 0.11, 0.14, 0.96, false)
         let _ = s.particles.step(0.25)
         s.frozen_shot = true
+    } else if shot_id == 5 {
+        s.sim.load_course(5, false)
+        s.sim.run_time = 6.2
+        s.sim.gems_collected = 2
+        s.sim.set_held_powerup(.SuperSpeed)
+        s.sim.shield_timer = 3.4
+        s.sim.body.pos = gota.math.vec3(-0.35, 0.20, -4.6)
+        s.sim.body.prev_pos = s.sim.body.pos
+        s.sim.body.orient = gota.math.quat_axis_angle(0.2, 0.9, 0.2, 0.6)
+        s.sim.body.prev_orient = s.sim.body.orient
+        s.sim.body.vel = gota.math.vec3(0.0, 0.0, -14.0)
+        s.sim.body.grounded = true
+        s.sim.ghost_enabled = true
+        s.sim.pb_ghost.clear()
+        for k in 0u32..160u32 {
+            let t = k.to_f32() * shudama.sim.GHOST_SAMPLE_DT
+            let gz = -1.2 - t * 1.12
+            let gx = 0.28 * gota.math.sinf(t * 0.9)
+            s.sim.pb_ghost.push(gota.math.vec3(gx, 0.20, gz), gota.math.NO_TURN)
+        }
+        s.cam.reset(-0.22)
+        s.cam.pitch = 0.34
+        s.cam.config.dist = 3.75
+        seed_ink_trail(mut s, -0.35, 0.0, -1.6, -4.6, 20)
+        s.frozen_shot = true
     }
-    s.cam = pack_cam(cam)
 }
 
-priv fn handle_tick_events(mut s: State, mut cam: gota.camera.ChaseOrbitCamera, ev: shudama.sim.TickEvents) {
+priv fn handle_tick_events(mut s: State, ev: shudama.sim.TickEvents) {
     if ev.countdown_cue != 0 {
         let _ = s.audio.push(ev.countdown_cue, 0.82, 1.0, 0.0)
         if ev.countdown_cue == shudama.sim.CUE_GO {
@@ -256,23 +229,35 @@ priv fn handle_tick_events(mut s: State, mut cam: gota.camera.ChaseOrbitCamera, 
     }
     if ev.jumped {
         let _ = s.audio.push(shudama.sim.CUE_JUMP, 0.78, 1.0, 0.0)
-        s.decals.spawn(ev.event_pos.sub(ev.event_normal.scale(0.19)), ev.event_normal, s.sim.body.vel, 0.14, 0.24, 5.0, 0.07, 0.07, 0.08, 0.72)
-        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 12, 1.2, 3.2, 0.07, 0.02, 0.55, 6.0, 1.2, 0.07, 0.07, 0.08, 0.88, true)
+        s.decals.spawn(ev.event_pos.sub(ev.event_normal.scale(0.19)), ev.event_normal, s.sim.body.vel, 0.07, 0.16, 5.0, 0.05, 0.05, 0.06, 0.72)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 12, 1.2, 3.2, 0.06, 0.02, 0.55, 6.0, 1.2, 0.05, 0.05, 0.06, 0.88, true)
     }
     if ev.hit_bumper {
         let _ = s.audio.push(shudama.sim.CUE_BUMPER, 0.90, 1.0, 0.0)
-        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 20, 2.2, 5.5, 0.09, 0.02, 0.70, 5.0, 0.9, 0.86, 0.12, 0.14, 0.95, false)
-        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 12, 1.5, 3.8, 0.07, 0.02, 0.55, 6.0, 1.1, 0.07, 0.07, 0.08, 0.90, true)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 20, 2.2, 5.5, 0.08, 0.02, 0.70, 5.0, 0.9, 0.86, 0.12, 0.14, 0.95, false)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 12, 1.5, 3.8, 0.06, 0.02, 0.55, 6.0, 1.1, 0.05, 0.05, 0.06, 0.90, true)
+    }
+    if ev.hit_mine {
+        let _ = s.audio.push(shudama.sim.CUE_MINE, 0.96, 1.0, 0.0)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 32, 2.8, 7.2, 0.10, 0.02, 0.85, 6.0, 0.8, 0.88, 0.10, 0.12, 0.98, false)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 24, 2.0, 5.5, 0.08, 0.02, 0.75, 6.0, 0.9, 0.05, 0.05, 0.06, 0.95, true)
+    }
+    if ev.mine_blocked {
+        let _ = s.audio.push(shudama.sim.CUE_SHIELD, 0.88, 1.15, 0.0)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 18, 1.6, 4.2, 0.08, 0.02, 0.65, 3.0, 1.0, 0.92, 0.20, 0.22, 0.95, false)
+    }
+    if ev.triggered_trapdoor {
+        let _ = s.audio.push(shudama.sim.CUE_TRAPDOOR, 0.82, 1.0, 0.0)
     }
     if ev.hit_boost {
         let _ = s.audio.push(shudama.sim.CUE_BOOST, 0.88, 1.0, 0.0)
-        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 22, 2.0, 5.2, 0.09, 0.02, 0.75, 4.0, 0.8, 0.88, 0.12, 0.15, 0.96, false)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 22, 2.0, 5.2, 0.08, 0.02, 0.75, 4.0, 0.8, 0.88, 0.12, 0.15, 0.96, false)
     }
     if ev.bounce_speed > 2.2 {
         let vol = gota.math.clampf((ev.bounce_speed - 1.5) / 12.0, 0.22, 0.88)
         let _ = s.audio.push(shudama.sim.CUE_BOUNCE, vol, 0.95 + vol * 0.18, 0.0)
-        s.decals.spawn(ev.event_pos.sub(ev.event_normal.scale(0.19)), ev.event_normal, s.sim.body.vel, 0.13, 0.22, 5.5, 0.07, 0.07, 0.08, 0.68)
-        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 8, 0.9, 2.6, 0.06, 0.02, 0.45, 7.0, 1.2, 0.07, 0.07, 0.08, 0.82, true)
+        s.decals.spawn(ev.event_pos.sub(ev.event_normal.scale(0.19)), ev.event_normal, s.sim.body.vel, 0.06, 0.14, 5.5, 0.05, 0.05, 0.06, 0.68)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 8, 0.9, 2.6, 0.05, 0.02, 0.45, 7.0, 1.2, 0.05, 0.05, 0.06, 0.82, true)
     }
     if ev.picked_gem {
         let pitch = 0.92 + s.sim.gems_collected.to_f32() * 0.055
@@ -287,22 +272,29 @@ priv fn handle_tick_events(mut s: State, mut cam: gota.camera.ChaseOrbitCamera, 
         let _ = s.audio.push(shudama.sim.CUE_POWERUP, 0.85, 1.0, 0.0)
         s.particles.spawn_burst(ev.event_pos, ev.event_normal, 16, 1.2, 3.5, 0.08, 0.02, 0.75, 3.0, 0.9, 0.96, 0.92, 0.84, 0.95, false)
     }
-    if ev.used_powerup {
-        let _ = s.audio.push(shudama.sim.CUE_JUMP, 0.86, 1.24, 0.0)
-        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 24, 1.8, 4.8, 0.09, 0.02, 0.85, 3.0, 0.8, 0.88, 0.12, 0.15, 0.96, false)
+    if ev.used_powerup_kind != 0 {
+        let cue = if ev.used_powerup_kind == shudama.sim.powerup_code(.SuperSpeed) {
+            shudama.sim.CUE_SPEED
+        } else if ev.used_powerup_kind == shudama.sim.powerup_code(.ShockAbsorber) {
+            shudama.sim.CUE_SHIELD
+        } else {
+            shudama.sim.CUE_JUMP
+        }
+        let _ = s.audio.push(cue, 0.90, 1.08, 0.0)
+        s.particles.spawn_burst(ev.event_pos, ev.event_normal, 26, 2.0, 5.4, 0.09, 0.02, 0.85, 3.0, 0.8, 0.88, 0.12, 0.15, 0.96, false)
     }
     if ev.flipped_gravity {
         let _ = s.audio.push(shudama.sim.CUE_GRAVITY, 0.88, 1.0, 0.0)
-        cam.set_gravity_rot(s.sim.gravity.rot, false)
+        s.cam.set_gravity_rot(s.sim.gravity.rot, false)
         s.particles.spawn_burst(ev.event_pos, ev.event_normal, 22, 1.6, 4.4, 0.09, 0.02, 0.80, 2.0, 0.9, 0.88, 0.10, 0.13, 0.96, false)
     }
     if ev.went_oob {
         let _ = s.audio.push(shudama.sim.CUE_OOB, 0.85, 1.0, 0.0)
-        cam.freeze_oob(s.sim.body.pos)
+        s.cam.freeze_oob(s.sim.body.pos)
     }
     if ev.finished {
         let _ = s.audio.push(shudama.sim.CUE_FINISH, 0.95, 1.0, 0.0)
-        cam.start_finish_orbit()
+        s.cam.start_finish_orbit()
         s.particles.spawn_burst(ev.event_pos, ev.event_normal, 48, 2.4, 6.2, 0.11, 0.03, 1.9, 3.8, 0.65, 0.88, 0.11, 0.14, 0.98, false)
         s.particles.spawn_burst(ev.event_pos, ev.event_normal, 24, 2.0, 5.2, 0.10, 0.03, 1.8, 3.2, 0.70, 0.86, 0.66, 0.22, 0.98, false)
     }
@@ -310,16 +302,17 @@ priv fn handle_tick_events(mut s: State, mut cam: gota.camera.ChaseOrbitCamera, 
 
 pub fn State.handle_key(mut s: State, key_code: u32, _mods: u32, down: u32, repeat: u32) {
     if down == 0 || repeat != 0 { return }
-    if key_code == 49 {
-        s.start_course(0)
+    if key_code >= 49 && key_code <= 56 {
+        s.start_course(key_code - 49)
         return
     }
-    if key_code == 50 {
-        s.start_course(1)
-        return
-    }
-    if key_code == 51 {
-        s.start_course(2)
+    if key_code == 103 || key_code == 71 {
+        if s.sim.mode() is .Finish {
+            s.race_ghost()
+        } else {
+            s.sim.ghost_enabled = !s.sim.ghost_enabled
+            let _ = s.audio.push(shudama.sim.CUE_UI, 0.58, if s.sim.ghost_enabled { 1.12 } else { 0.88 }, 0.0)
+        }
         return
     }
     match s.sim.mode() {
@@ -330,6 +323,12 @@ pub fn State.handle_key(mut s: State, key_code: u32, _mods: u32, down: u32, repe
             } else if key_code == 259 || key_code == 100 || key_code == 68 {
                 s.sim.selected_card = (s.sim.selected_card + 1) % shudama.sim.COURSE_COUNT
                 let _ = s.audio.push(shudama.sim.CUE_UI, 0.60, 1.0, 0.2)
+            } else if key_code == 256 || key_code == 119 || key_code == 87 {
+                s.sim.selected_card = (s.sim.selected_card + 4) % shudama.sim.COURSE_COUNT
+                let _ = s.audio.push(shudama.sim.CUE_UI, 0.60, 1.04, 0.0)
+            } else if key_code == 257 || key_code == 115 || key_code == 83 {
+                s.sim.selected_card = (s.sim.selected_card + 4) % shudama.sim.COURSE_COUNT
+                let _ = s.audio.push(shudama.sim.CUE_UI, 0.60, 0.96, 0.0)
             } else if key_code == 260 || key_code == 32 {
                 s.start_course(s.sim.selected_card)
             }
@@ -367,12 +366,16 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
         }
         .Finish => {
             if kind == 2 && button == 0 {
-                let ((b1x, b1y, b1w, b1h), (b2x, b2y, b2w, b2h)) = shudama.view.medal_button_rects(fw, fh)
+                let ((b1x, b1y, b1w, b1h), (b2x, b2y, b2w, b2h), (b3x, b3y, b3w, b3h)) = shudama.view.medal_button_rects(fw, fh)
                 if x >= b1x && x <= b1x + b1w && y >= b1y && y <= b1y + b1h {
                     s.start_course((s.sim.course_id + 1) % shudama.sim.COURSE_COUNT)
                     return
                 }
                 if x >= b2x && x <= b2x + b2w && y >= b2y && y <= b2y + b2h {
+                    s.race_ghost()
+                    return
+                }
+                if x >= b3x && x <= b3x + b3w && y >= b3y && y <= b3y + b3h {
                     s.restart_course()
                     return
                 }
@@ -386,9 +389,7 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
             } else if kind == 1 && s.drag_orbit {
                 let dx = x - s.last_ptr_x
                 let dy = y - s.last_ptr_y
-                let cam = unpack_cam(s.cam)
-                cam.look(dx, dy)
-                s.cam = pack_cam(cam)
+                s.cam.look(dx, dy)
                 s.last_ptr_x = x
                 s.last_ptr_y = y
             } else if kind == 3 {
@@ -398,16 +399,16 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
     }
 }
 
-priv fn compute_camera_eye(cam: gota.camera.ChaseOrbitCamera, bvh: gota.physics.Bvh, focus: gota.math.Vec3) -> gota.math.Vec3 {
-    let eye = cam.ideal_eye(focus)
-    if cam.mode is .Frozen { return eye }
+priv fn compute_camera_eye(s: State, focus: gota.math.Vec3) -> gota.math.Vec3 {
+    let eye = s.cam.ideal_eye(focus)
+    if s.cam.mode == gota.camera.CHASE_MODE_FROZEN { return eye }
     for _ in 0u32..3u32 {
         let to_eye = eye.sub(focus)
         let dist = to_eye.len()
         if dist < 0.05 { break }
         let dir = to_eye.scale(1.0 / dist)
-        if bvh.raycast(focus, dir, dist) is .Some(hit) {
-            eye = cam.pull_in_hit(focus, eye, hit.pos, hit.normal)
+        if s.sim.raycast(focus, dir, dist) is .Some(hit) {
+            eye = s.cam.pull_in_hit(focus, eye, hit.pos, hit.normal)
         } else {
             break
         }
@@ -435,17 +436,12 @@ pub fn State.step(
         s.loops.set_muted(muted)
     }
 
-    let cam = unpack_cam(s.cam)
-    let bvh = s.sim.materialize_bvh()
-
     if !s.frozen_shot {
         if !(s.sim.mode() is .CourseDesk) {
             if s.input.consume_pause() {
                 s.open_desk()
-                cam = unpack_cam(s.cam)
             } else if s.input.consume_restart() {
                 s.restart_course()
-                cam = unpack_cam(s.cam)
             }
         } else {
             let _ = s.input.consume_pause()
@@ -454,7 +450,7 @@ pub fn State.step(
 
         let (ldx, ldy) = s.input.consume_look()
         let (rx, ry) = s.input.look_axes()
-        cam.look(ldx + rx * 420.0 * safe_dt, ldy + ry * 320.0 * safe_dt)
+        s.cam.look(ldx + rx * 420.0 * safe_dt, ldy + ry * 320.0 * safe_dt)
 
         let steps = s.sim.clock.advance(safe_dt)
         let fixed_dt = s.sim.clock.dt
@@ -462,35 +458,35 @@ pub fn State.step(
             let prev_mode = s.sim.mode()
             s.input.step_timers(fixed_dt, s.sim.body.grounded)
             let (mx, my) = s.input.move_axes()
-            let fwd = cam.horizontal_forward()
-            let right = cam.horizontal_right()
+            let fwd = s.cam.horizontal_forward()
+            let right = s.cam.horizontal_right()
             let move_dir = fwd.scale(my).add(right.scale(mx))
             let want_jump = s.input.consume_jump() || (s.input.jump_held() && s.sim.body.grounded)
             let want_use = s.input.consume_use()
-            let ev = s.sim.step_tick_with_bvh(bvh, move_dir, want_jump, want_use, fixed_dt)
-            handle_tick_events(mut s, mut cam, ev)
+            let ev = s.sim.step_tick(move_dir, fwd, want_jump, want_use, fixed_dt)
+            handle_tick_events(mut s, ev)
             if (prev_mode is .OutOfBounds) && (s.sim.mode() is .Countdown) {
-                cam.reset(s.sim.course.start_yaw)
+                s.cam.reset(s.sim.course.start_yaw)
                 s.ribbon.clear()
             }
         }
 
         let speed = s.sim.body.vel.len()
-        cam.step(safe_dt, speed)
+        s.cam.step(safe_dt, speed)
 
         if s.sim.mode() is .Playing {
-            if speed > 2.2 {
-                let contact_p = s.sim.body.pos.sub(s.sim.gravity.up.scale(s.sim.body.radius * 0.85))
-                let rw = gota.math.lerpf(0.14, 0.34, gota.math.clampf((speed - 2.0) / 18.0, 0.0, 1.0))
-                let _ = s.ribbon.push_point(contact_p, rw, 0.55, 0.05, 0.05, 0.06, 0.85)
+            if speed > 1.8 {
+                let contact_p = s.sim.body.pos.sub(s.sim.gravity.up.scale(s.sim.body.radius * 0.88))
+                let rw = gota.math.lerpf(0.20, 0.36, gota.math.clampf((speed - 1.8) / 18.0, 0.0, 1.0))
+                let _ = s.ribbon.push_point(contact_p, rw, 0.72, 0.04, 0.04, 0.05, 0.92)
                 if s.sim.body.grounded {
                     s.decal_accum += speed * safe_dt
-                    if s.decal_accum > 1.8 {
+                    if s.decal_accum > 1.4 {
                         s.decal_accum = 0.0
-                        s.decals.spawn(contact_p, s.sim.body.last_contact_normal, s.sim.body.vel, 0.09, 0.28, 4.5, 0.06, 0.06, 0.07, 0.58)
+                        s.decals.spawn(contact_p, s.sim.body.last_contact_normal, s.sim.body.vel, 0.028, 0.28, 4.5, 0.04, 0.04, 0.05, 0.72)
                     }
-                    if speed > 9.5 && s.particles.alive_count < 96 {
-                        s.particles.spawn_burst(contact_p, s.sim.gravity.up, 1, 0.8, 2.2, 0.07, 0.02, 0.55, 4.0, 1.0, 0.85, 0.10, 0.13, 0.90, false)
+                    if speed > 8.5 && s.particles.alive_count < 110 {
+                        s.particles.spawn_burst(contact_p, s.sim.gravity.up, 1, 0.7, 2.0, 0.055, 0.02, 0.55, 4.0, 1.0, 0.85, 0.10, 0.13, 0.92, false)
                     }
                 }
             }
@@ -531,8 +527,8 @@ pub fn State.step(
     } else {
         let alpha = if s.frozen_shot { 1.0 } else { s.sim.clock.alpha }
         let focus = s.sim.body.interpolated_pos(alpha)
-        let eye = compute_camera_eye(cam, bvh, focus)
-        let cam_out = cam.compute_with_eye(focus, eye, aspect)
+        let eye = compute_camera_eye(s, focus)
+        let cam_out = s.cam.compute_with_eye(focus, eye, aspect)
         shudama.view.render_world_scene(
             mut w, mut cmd, mut data, mut idx,
             s.sim, cam_out, alpha, s.elapsed,
@@ -540,8 +536,8 @@ pub fn State.step(
         )
     }
 
-    s.cam = pack_cam(cam)
     shudama.view.render_ui(FONT_ATLAS, mut w, mut cmd, mut data, s.sim, fw, fh, s.audio.muted)
+    shudama.view.render_ui_3d_overlays(mut w, mut cmd, mut data, s.sim, fw, fh, s.elapsed)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut s.audio)
     let _ = w.emit_loop_bank(mut cmd, mut data, s.loops)
     w.cmd_len.to_u32()
@@ -627,6 +623,11 @@ pub fn wants_pointer_lock(s: State) -> u32 {
     }
 }
 
+@export("shudama_is_frozen_shot")
+pub fn is_frozen_shot(s: State) -> u32 {
+    if s.frozen_shot { 1 } else { 0 }
+}
+
 @export("shudama_select_course")
 pub fn select_course(mut s: State, course_id: u32) {
     s.start_course(course_id)
@@ -660,6 +661,54 @@ pub fn get_best_ms(s: State, course_id: u32) -> u32 {
 @export("shudama_get_medal")
 pub fn get_medal(s: State, course_id: u32) -> u32 {
     if course_id < shudama.sim.COURSE_COUNT { s.sim.records[course_id.to_u64()].medal } else { 0 }
+}
+
+@export("shudama_ghost_dirty")
+pub fn ghost_dirty(s: State) -> u32 {
+    if s.sim.ghost_dirty { 1 } else { 0 }
+}
+
+@export("shudama_clear_ghost_dirty")
+pub fn clear_ghost_dirty(mut s: State) {
+    s.sim.ghost_dirty = false
+}
+
+@export("shudama_ghost_clear")
+pub fn ghost_clear(mut s: State) {
+    s.sim.pb_ghost.clear()
+}
+
+@export("shudama_ghost_push")
+pub fn ghost_push(mut s: State, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32) {
+    s.sim.pb_ghost.push(gota.math.vec3(px, py, pz), gota.math.Quat { x: qx, y: qy, z: qz, w: qw })
+}
+
+@export("shudama_ghost_set_time")
+pub fn ghost_set_time(mut s: State, time_ms: u32) {
+    s.sim.pb_ghost.time_ms = time_ms
+}
+
+@export("shudama_ghost_count")
+pub fn ghost_count(s: State) -> u32 {
+    s.sim.pb_ghost.count
+}
+
+@export("shudama_ghost_time_ms")
+pub fn ghost_time_ms(s: State) -> u32 {
+    s.sim.pb_ghost.time_ms
+}
+
+@export("shudama_ghost_sample_f32")
+pub fn ghost_sample_f32(s: State, idx: u32, comp: u32) -> f32 {
+    if idx >= s.sim.pb_ghost.count { return 0.0 }
+    let sm = s.sim.pb_ghost.samples[idx.to_u64()]
+    if comp == 0 { sm.pos.x }
+    else if comp == 1 { sm.pos.y }
+    else if comp == 2 { sm.pos.z }
+    else if comp == 3 { sm.rot.x }
+    else if comp == 4 { sm.rot.y }
+    else if comp == 5 { sm.rot.z }
+    else { sm.rot.w }
 }
 
 @export("shudama_get_mode")
