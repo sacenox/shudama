@@ -94,7 +94,7 @@ for p in "${pieces[@]}"; do
   if printf '%s' "$hdr" | grep -q '"KHR_lights_punctual"\|"cameras"'; then echo "STRAY_NODES ${glb}" >&2; fail=1; fi
   emi=no
   printf '%s' "$hdr" | grep -q '"emissiveTexture"' && emi=yes
-  [ "$sz" -gt 563200 ] && { echo "GLB_SIZE_FAIL ${glb} ${sz}" >&2; fail=1; }
+  [ "$sz" -ge 500000 ] && { echo "GLB_SIZE_FAIL ${glb} ${sz}" >&2; fail=1; }
   [ "$(stat -c %a "$glb")" = "644" ] || { echo "MODE_FAIL ${glb}" >&2; fail=1; }
   for img in basecolor normal roughness metallic; do
     dim=$(magick identify -format '%wx%h' "build/tex/${p}_${img}.png")

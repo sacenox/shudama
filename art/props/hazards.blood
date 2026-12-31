@@ -1,0 +1,245 @@
+use baku;
+
+fn trapdoor_top_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -1.0, -2.0, 1.0, 0.0)
+    let px = 2.0f32 / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let m = std.f32.max(std.f32.abs(u) - 0.88f32, std.f32.abs(v + 1.0f32) - 0.88f32)
+            let wob = 0.008f32 * std.f32.sin(u * 23.0f32 + v * 17.0f32) + 0.006f32 * std.f32.sin(u * 41.0f32 - v * 29.0f32)
+            let k = j * st.n + i
+            st.r[k] = clamp01((m + wob) / px + 0.5f32)
+            let dash = std.f32.floor((u + 1.0f32) / 0.13f32)
+            let along = (u + 1.0f32) / 0.13f32 - dash
+            let on = along > 0.10f32 && along < 0.78f32 && std.f32.abs(u) < 0.84f32
+            let dv = std.f32.abs(v + 0.2f32)
+            if on { st.b[k] = clamp01((0.026f32 - dv) / px + 0.5f32) }
+        }
+    }
+    crease(mut st, -1.0, -2.0, 1.0, 0.0, 0.03)
+    crease(mut st, -1.0, -0.2, 1.0, -0.2, 0.012)
+    stamp_image(s, st, "TrapdoorTop")?
+}
+
+fn trapdoor_side_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(512u64, -2.0, -0.20, 2.0, 0.01)
+    let pv = 0.21f32 / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * pv
+        for i in 0u64..st.n {
+            let k = j * st.n + i
+            let band = clamp01((v + 0.05f32) / pv + 0.5f32)
+            let foot = clamp01((-0.166f32 - v) / pv + 0.5f32)
+            st.r[k] = std.f32.max(band, foot)
+            st.g[k] = 0.35f32 * clamp01((v + 0.115f32) / pv + 0.5f32) * clamp01((-0.06f32 - v) / pv + 0.5f32)
+        }
+    }
+    crease(mut st, -2.1, -0.12, 2.1, -0.12, 0.01)
+    stamp_image(s, st, "TrapdoorSide")?
+}
+
+pub fn build_trapdoor(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let side = trapdoor_side_stamp(s)?
+    let sw = [-2.0f32, -0.20f32, 2.0f32, 0.01f32]
+    let paper = make_mat(s, FoldSpec {
+        edge_side_only: true,
+        relief: -1.0,
+        relief_darken: 0.55,
+        overlays: [
+            Overlay { img: trapdoor_top_stamp(s)?, u0: -1.0, v0: -2.0, u1: 1.0, v1: 0.0, extension: "EXTEND", face_axis: 2u32, face_min: 0.5 },
+            Overlay { img: side, au: 1u32, av: 2u32, u0: sw[0], v0: sw[1], u1: sw[2], v1: sw[3], extension: "EXTEND", face_axis: 0u32, face_abs: true, face_min: 0.5, face_max: 2.0 },
+            Overlay { img: side, au: 0u32, av: 2u32, u0: sw[0], v0: sw[1], u1: sw[2], v1: sw[3], extension: "EXTEND", face_axis: 1u32, face_abs: true, face_min: 0.5, face_max: 2.0 },
+        ],
+        ..paper_spec("TrapdoorPaper")
+    })?
+    let root = slab(s, "Trapdoor", -1.0, -2.0, -0.18, 1.0, 0.0, 0.0, paper.mat)?
+    let xs = [-2.0f32, -0.18f32, 0.0f32, 0.0f32]
+    let ys = [-1.0f32, -0.18f32, 1.0f32, 0.0f32]
+    atlas_uv(root, [
+        prule(4u32, 0u32, 1u32, [-1.0, -2.0, 1.0, 0.0], [0.01, 0.25, 0.37, 0.97]),
+        prule(5u32, 0u32, 1u32, [-1.0, -2.0, 1.0, 0.0], [0.60, 0.40, 0.78, 0.76]),
+        prule(0u32, 1u32, 2u32, xs, [0.39, 0.25, 0.58, 0.97]),
+        prule(1u32, 1u32, 2u32, xs, [0.39, 0.01, 0.58, 0.23]),
+        prule(2u32, 0u32, 2u32, ys, [0.01, 0.12, 0.37, 0.23]),
+        prule(3u32, 0u32, 2u32, ys, [0.01, 0.01, 0.37, 0.10]),
+        pjunk(),
+    ])?
+    finish_piece(s, root, [paper], "prop-trapdoor", true)?
+}
+
+fn ico_dirs() -> Vec<f32> {
+    let out: Vec<f32> = [0.0, 0.0, 1.0]
+    let z = 0.4472136f32
+    let r = 0.8944272f32
+    for k in 0u64..5u64 {
+        let a = tau() * k.to_f32() / 5.0f32
+        out.push(r * std.f32.cos(a))
+        out.push(r * std.f32.sin(a))
+        out.push(z)
+    }
+    for k in 0u64..5u64 {
+        let a = tau() * (k.to_f32() + 0.5f32) / 5.0f32
+        out.push(r * std.f32.cos(a))
+        out.push(r * std.f32.sin(a))
+        out.push(-z)
+    }
+    out.push(0.0)
+    out.push(0.0)
+    out.push(-1.0)
+    out
+}
+
+fn ico_faces() -> Vec<u32> {
+    let out: Vec<u32> = []
+    for k in 0u32..5u32 {
+        let a = 1u32 + k
+        let b = 1u32 + (k + 1u32) % 5u32
+        let c = 6u32 + k
+        let d = 6u32 + (k + 1u32) % 5u32
+        out.push(0u32)
+        out.push(a)
+        out.push(b)
+        out.push(a)
+        out.push(c)
+        out.push(b)
+        out.push(b)
+        out.push(c)
+        out.push(d)
+        out.push(c)
+        out.push(11u32)
+        out.push(d)
+    }
+    out
+}
+
+fn spike(s: baku.Scene, d: [f32; 3], r0: f32, r1: f32, hw: f32, lift: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let ref = if std.f32.abs(d[2]) < 0.9f32 { [0.0f32, 0.0f32, 1.0f32] } else { [1.0f32, 0.0f32, 0.0f32] }
+    let u = v3_norm(v3_cross(ref, d))
+    let v = v3_cross(d, u)
+    let xyz: Vec<f32> = []
+    let su: [f32] = [1.0, -1.0, -1.0, 1.0]
+    let sv: [f32] = [1.0, 1.0, -1.0, -1.0]
+    for k in 0u64..4u64 {
+        for c in 0u64..3u64 {
+            xyz.push(d[c] * r0 + u[c] * hw * su[k] + v[c] * hw * sv[k] + (if c == 2u64 { lift } else { 0.0f32 }))
+        }
+    }
+    for c in 0u64..3u64 {
+        xyz.push(d[c] * r1 + (if c == 2u64 { lift } else { 0.0f32 }))
+    }
+    let o = s.mesh("Spike", xyz, [0u32, 1u32, 4u32, 1u32, 2u32, 4u32, 2u32, 3u32, 4u32, 3u32, 0u32, 4u32, 0u32, 2u32, 1u32, 0u32, 3u32, 2u32])?
+    let _ = o.recalc_normals(false)?
+    o.flat()?.mat(mat)?
+}
+
+pub fn build_mine(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let ink = make_mat(s, FoldSpec { edge_strength: 0.6, crumple: 0.35, ..ink_card_spec("MineSumi") })?
+    let wax = make_mat(s, FoldSpec { edge_strength: 0.0, ..wax_spec("MineStud") })?
+    let lift = 0.44f32
+    let dirs = ico_dirs()
+    let core_xyz: Vec<f32> = []
+    for k in 0u64..12u64 {
+        for c in 0u64..3u64 {
+            core_xyz.push(dirs[k * 3u64 + c] * 0.21f32 + (if c == 2u64 { lift } else { 0.0f32 }))
+        }
+    }
+    let faces = ico_faces()
+    let core = s.mesh("Mine", core_xyz, faces)?
+    let _ = core.recalc_normals(false)?
+    let root = core.flat()?.mat(ink.mat)?
+    let parts: Vec<baku.Obj> = []
+    for k in 0u64..12u64 {
+        let d = [dirs[k * 3u64], dirs[k * 3u64 + 1u64], dirs[k * 3u64 + 2u64]]
+        parts.push(spike(s, d, 0.13, 0.44, 0.085, lift, ink.mat)?)
+    }
+    for f in 0u64..20u64 {
+        let c = [0.0f32, 0.0f32, 0.0f32]
+        for q in 0u64..3u64 {
+            let vi = faces[f * 3u64 + q].to_u64()
+            for a in 0u64..3u64 { c[a] = c[a] + dirs[vi * 3u64 + a] }
+        }
+        let cn = v3_norm(c)
+        let stud = lathe_loft(s, "Stud", sphere_profile(0.042, 6u64), 10u64, 0.0, 70.0, wax.mat)?
+        parts.push(stud.at(cn[0] * 0.178f32, cn[1] * 0.178f32, cn[2] * 0.178f32 + lift)?)
+    }
+    let _ = join_all(root, parts)?
+    finish_piece(s, root, [ink, wax], "prop-mine", false)?
+}
+
+fn slick_radius(phi: f32) -> f32 {
+    let base = 1.30f32 + 0.12f32 * std.f32.sin(3.0f32 * phi + 0.5f32) + 0.07f32 * std.f32.sin(5.0f32 * phi + 1.3f32) + 0.04f32 * std.f32.sin(11.0f32 * phi + 0.2f32)
+    let r = base
+    let axes: [f32] = [0.0, 1.5707963, 3.14159265, 4.712389, 6.2831853]
+    for a in axes {
+        let d = phi - a
+        let target = 1.8f32 - (1.30f32 + 0.12f32 * std.f32.sin(3.0f32 * a + 0.5f32) + 0.07f32 * std.f32.sin(5.0f32 * a + 1.3f32) + 0.04f32 * std.f32.sin(11.0f32 * a + 0.2f32))
+        r = r + target * std.f32.exp(-(d * d) / 0.006f32)
+    }
+    let diag: [f32] = [0.8, 2.3, 3.9, 5.5]
+    for a in diag {
+        let d = phi - a
+        r = r + 0.22f32 * std.f32.exp(-(d * d) / 0.0035f32)
+    }
+    std.f32.min(r, 1.8f32)
+}
+
+fn slick_ring(r_off: f32, z: f32, n: u64, cx: f32, cy: f32, scale: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for k in 0u64..n {
+        let phi = tau() * k.to_f32() / n.to_f32()
+        let r = if scale > 0.0f32 { scale } else { slick_radius(phi) }
+        out.push(cx + (r - r_off) * std.f32.cos(phi))
+        out.push(cy + (r - r_off) * std.f32.sin(phi))
+        out.push(z)
+    }
+    out
+}
+
+fn slick_pool(s: baku.Scene, name: str, n: u64, cx: f32, cy: f32, scale: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let inset = if scale > 0.0f32 { 0.3f32 * scale } else { 0.03f32 }
+    let h = if scale > 0.0f32 { 0.018f32 } else { 0.025f32 }
+    let rings: Vec<f32> = []
+    for v in slick_ring(0.0, 0.0, n, cx, cy, scale) { rings.push(v) }
+    for v in slick_ring(0.0, 0.45f32 * h, n, cx, cy, scale) { rings.push(v) }
+    for v in slick_ring(inset, h, n, cx, cy, scale) { rings.push(v) }
+    loft(s, name, rings, n, true, 0.0f32, mat)?
+}
+
+pub fn build_ink_slick(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let ink = make_mat(s, FoldSpec {
+        name: "InkSlick",
+        base_col: baku.srgb(0.028, 0.028, 0.040),
+        var_col: baku.srgb(0.045, 0.045, 0.080),
+        cavity_col: [0.001, 0.001, 0.002],
+        rough_min: 0.06,
+        rough_max: 0.10,
+        ink_rough: 0.08,
+        ao_strength: 0.4,
+        mottle_scale: 1.2,
+        grain_scale: 9.0,
+        grain_tint: 0.0,
+        crumple: 0.0,
+        grain_bump: 0.25,
+        bump_strength: 0.12,
+        bump_dist: 0.004,
+        coat: 1.0,
+    })?
+    let root = slick_pool(s, "InkSlick", 192u64, 0.0, 0.0, 0.0, ink.mat)?
+    let parts: Vec<baku.Obj> = []
+    let drops: [f32] = [0.45, 1.62, 0.05, 1.15, 1.58, 0.045, 2.05, 1.6, 0.06, 2.75, 1.62, 0.035, 3.55, 1.6, 0.05, 4.3, 1.6, 0.04, 5.15, 1.62, 0.055, 5.9, 1.58, 0.03]
+    for k in 0u64..8u64 {
+        let a = drops[k * 3u64]
+        let r = drops[k * 3u64 + 1u64]
+        parts.push(slick_pool(s, "Drop", 16u64, r * std.f32.cos(a), r * std.f32.sin(a), drops[k * 3u64 + 2u64], ink.mat)?)
+    }
+    let _ = join_all(root, parts)?
+    let w = [-1.8f32, -1.8f32, 1.8f32, 1.8f32]
+    atlas_uv(root, [
+        prule(4u32, 0u32, 1u32, w, [0.01, 0.01, 0.85, 0.85]),
+        prule(5u32, 0u32, 1u32, w, [0.955, 0.955, 0.99, 0.99]),
+        prule(6u32, 0u32, 1u32, w, [0.87, 0.01, 0.99, 0.13]),
+    ])?
+    finish_piece(s, root, [ink], "prop-ink-slick", true)?
+}
