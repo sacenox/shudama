@@ -1,0 +1,561 @@
+namespace shudama.sim
+
+pub const MAX_BVH_TRIS: u64 = 768
+pub const MAX_BVH_NODES: u64 = 1536
+
+priv const EMPTY_BVH_NODE: gota.physics.BvhNode = gota.physics.BvhNode {
+    bounds: gota.physics.EMPTY_AABB
+    left: -1
+    right: -1
+    first_tri: 0
+    tri_count: 0
+}
+
+priv const EMPTY_TRI: gota.physics.Tri = gota.physics.Tri {
+    v0: gota.math.ZERO
+    v1: gota.math.ZERO
+    v2: gota.math.ZERO
+    normal: gota.math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    surface_id: 0
+    body_id: -1
+}
+
+@repr(C)
+pub struct SimWorld {
+    pub mode_id: u32
+    pub course_id: u32
+    pub selected_card: u32
+    pub course: CourseSpec
+    pub bvh_nodes: [gota.physics.BvhNode; 1536]
+    pub bvh_node_count: u32
+    pub bvh_tris: [gota.physics.Tri; 768]
+    pub bvh_tri_count: u32
+    pub surfaces: gota.physics.SurfaceTable
+    pub body: gota.physics.SphereBody
+    pub gravity: gota.physics.GravityFrame
+    pub clock: gota.physics.FixedClock
+    pub platforms: [gota.physics.KinematicBox; 4]
+    pub platform_count: u32
+    pub mode_timer: f32
+    pub run_time: f32
+    pub bonus_time_left: f32
+    pub total_time_bonus: f32
+    pub sim_time: f32
+    pub gems_collected: u32
+    pub held_powerup_id: u32
+    pub crane_timer: f32
+    pub last_countdown_stage: u32
+    pub last_roll_speed: f32
+    pub last_slide_speed: f32
+    pub new_personal_best: bool
+    pub last_medal: u32
+    pub records: [CourseRecord; 3]
+    pub records_dirty: bool
+}
+
+pub fn SimWorld.mode(w: SimWorld) -> GameMode {
+    mode_from_code(w.mode_id)
+}
+
+pub fn SimWorld.set_mode(mut w: SimWorld, m: GameMode) {
+    w.mode_id = mode_code(m)
+}
+
+pub fn SimWorld.held_powerup(w: SimWorld) -> PowerupKind {
+    powerup_from_code(w.held_powerup_id)
+}
+
+pub fn SimWorld.set_held_powerup(mut w: SimWorld, p: PowerupKind) {
+    w.held_powerup_id = powerup_code(p)
+}
+
+priv fn store_bvh(mut w: SimWorld, bvh: gota.physics.Bvh) {
+    let nc = std.num.min(bvh.nodes.len(), MAX_BVH_NODES)
+    let tc = std.num.min(bvh.tris.len(), MAX_BVH_TRIS)
+    for i in 0u64..nc {
+        w.bvh_nodes[i] = bvh.nodes[i]
+    }
+    for i in 0u64..tc {
+        w.bvh_tris[i] = bvh.tris[i]
+    }
+    w.bvh_node_count = nc.to_u32()
+    w.bvh_tri_count = tc.to_u32()
+}
+
+pub fn SimWorld.materialize_bvh(w: SimWorld) -> gota.physics.Bvh {
+    let nc = w.bvh_node_count.to_u64()
+    let tc = w.bvh_tri_count.to_u64()
+    let nodes = Vec.with_capacity<gota.physics.BvhNode>(nc)
+    let tris = Vec.with_capacity<gota.physics.Tri>(tc)
+    for i in 0u64..nc {
+        nodes.push(w.bvh_nodes[i])
+    }
+    for i in 0u64..tc {
+        tris.push(w.bvh_tris[i])
+    }
+    gota.physics.Bvh { nodes: move nodes, tris: move tris }
+}
+
+priv fn build_bvh_for_course(c: CourseSpec) -> gota.physics.Bvh {
+    let tris = Vec.with_capacity<gota.physics.Tri>(256)
+    for i in 0u64..c.tile_count.to_u64() {
+        append_tile_tris(mut tris, c.tiles[i], i.to_i32())
+    }
+    for i in 0u64..c.bumper_count.to_u64() {
+        if c.bumpers[i].active {
+            append_bumper_tris(mut tris, c.bumpers[i], 1000 + i.to_i32())
+        }
+    }
+    gota.physics.Bvh.build(tris.view_of())
+}
+
+priv fn make_platform_boxes(c: CourseSpec) -> [gota.physics.KinematicBox; 4] {
+    let dummy = gota.physics.KinematicBox.new(
+        gota.math.ZERO,
+        gota.math.vec3(1.5, 0.245, 1.5),
+        gota.physics.SURFACE_PAPER,
+        2000,
+    )
+    let out = [dummy; 4]
+    for i in 0u64..MAX_PLATFORMS {
+        out[i].active = false
+        if i < c.platform_count.to_u64() && c.platforms[i].active {
+            out[i] = gota.physics.KinematicBox.new(
+                c.platforms[i].a,
+                gota.math.vec3(1.5, 0.245, 1.5),
+                c.platforms[i].surface_id,
+                2000 + i.to_i32(),
+            )
+        }
+    }
+    out
+}
+
+pub fn SimWorld.new() -> SimWorld {
+    let c = build_course(0)
+    let bvh = build_bvh_for_course(c)
+    let start_center = c.start_pos.add(gota.math.vec3(0.0, gota.physics.DEFAULT_RADIUS + 0.045, 0.0))
+    let body = gota.physics.SphereBody.new(start_center)
+    let platforms = make_platform_boxes(c)
+    let platform_count = c.platform_count
+    let w = SimWorld {
+        mode_id: mode_code(.CourseDesk)
+        course_id: 0
+        selected_card: 0
+        course: move c
+        bvh_nodes: [EMPTY_BVH_NODE; 1536]
+        bvh_node_count: 0
+        bvh_tris: [EMPTY_TRI; 768]
+        bvh_tri_count: 0
+        surfaces: gota.physics.SurfaceTable.default()
+        body
+        gravity: gota.physics.GravityFrame.new(gota.physics.DEFAULT_GRAVITY_MAG)
+        clock: gota.physics.FixedClock.new()
+        platforms
+        platform_count
+        mode_timer: 0.0
+        run_time: 0.0
+        bonus_time_left: 0.0
+        total_time_bonus: 0.0
+        sim_time: 0.0
+        gems_collected: 0
+        held_powerup_id: powerup_code(.None)
+        crane_timer: 0.0
+        last_countdown_stage: 0
+        last_roll_speed: 0.0
+        last_slide_speed: 0.0
+        new_personal_best: false
+        last_medal: MEDAL_NONE
+        records: [EMPTY_RECORD; 3]
+        records_dirty: false
+    }
+    store_bvh(mut w, bvh)
+    w
+}
+
+pub fn SimWorld.load_course(mut w: SimWorld, course_id: u32, start_countdown: bool) {
+    let cid = if course_id < COURSE_COUNT { course_id } else { 0 }
+    let c = build_course(cid)
+    w.course_id = cid
+    w.selected_card = cid
+    let bvh = build_bvh_for_course(c)
+    store_bvh(mut w, bvh)
+    w.platforms = make_platform_boxes(c)
+    w.platform_count = c.platform_count
+    w.course = move c
+    w.reset_run(start_countdown)
+}
+
+pub fn SimWorld.reset_run(mut w: SimWorld, start_countdown: bool) {
+    for i in 0u64..w.course.gem_count.to_u64() {
+        w.course.gems[i].collected = false
+    }
+    for i in 0u64..w.course.boost_count.to_u64() {
+        w.course.boosts[i].cooldown = 0.0
+    }
+    for i in 0u64..w.course.bumper_count.to_u64() {
+        w.course.bumpers[i].hit_anim = 0.0
+    }
+    for i in 0u64..w.course.gravity_count.to_u64() {
+        w.course.gravities[i].cooldown = 0.0
+    }
+    for i in 0u64..w.course.powerup_count.to_u64() {
+        w.course.powerups[i].respawn_timer = 0.0
+    }
+    for i in 0u64..w.course.hourglass_count.to_u64() {
+        w.course.hourglasses[i].collected = false
+    }
+    w.platforms = make_platform_boxes(w.course)
+    let start_center = w.course.start_pos.add(gota.math.vec3(0.0, gota.physics.DEFAULT_RADIUS + 0.045, 0.0))
+    w.body = gota.physics.SphereBody.new(start_center)
+    w.gravity = gota.physics.GravityFrame.new(gota.physics.DEFAULT_GRAVITY_MAG)
+    w.clock.reset()
+    w.set_mode(if start_countdown { .Countdown } else { .Playing })
+    w.mode_timer = if start_countdown { COUNTDOWN_SEC } else { 0.0 }
+    w.run_time = 0.0
+    w.bonus_time_left = 0.0
+    w.total_time_bonus = 0.0
+    w.sim_time = 0.0
+    w.gems_collected = 0
+    w.set_held_powerup(.None)
+    w.crane_timer = 0.0
+    w.last_countdown_stage = 0
+    w.last_roll_speed = 0.0
+    w.last_slide_speed = 0.0
+    w.new_personal_best = false
+    w.last_medal = MEDAL_NONE
+}
+
+pub fn SimWorld.set_record(mut w: SimWorld, course_id: u32, best_ms: u32, medal: u32) {
+    if course_id >= COURSE_COUNT { return }
+    w.records[course_id.to_u64()] = CourseRecord { best_ms, medal }
+}
+
+priv fn step_platforms(mut w: SimWorld, dt: f32) {
+    for i in 0u64..w.platform_count.to_u64() {
+        let def = w.course.platforms[i]
+        if !def.active { continue }
+        let period = gota.math.maxf(def.period, 0.5)
+        let u = 0.5 - 0.5 * gota.math.cosf(gota.math.TAU * (w.sim_time / period + def.phase))
+        let next = def.a.lerp(def.b, u)
+        w.platforms[i].move_to(next, dt)
+    }
+}
+
+priv fn compute_medal(run_sec: f32, par_sec: f32, gold_sec: f32) -> u32 {
+    if run_sec <= gold_sec {
+        MEDAL_GOLD
+    } else if run_sec <= par_sec {
+        MEDAL_CRIMSON
+    } else {
+        MEDAL_FINISHED
+    }
+}
+
+pub fn SimWorld.step_tick_with_bvh(
+    mut w: SimWorld,
+    bvh: gota.physics.Bvh,
+    move_dir: gota.math.Vec3,
+    jump_pressed: bool,
+    use_powerup: bool,
+    dt: f32,
+) -> TickEvents {
+    let ev = EMPTY_TICK_EVENTS
+    w.sim_time += dt
+
+    if w.mode() is .CourseDesk {
+        return ev
+    }
+
+    step_platforms(mut w, dt)
+
+    for i in 0u64..w.course.boost_count.to_u64() {
+        if w.course.boosts[i].cooldown > 0.0 {
+            w.course.boosts[i].cooldown = gota.math.maxf(0.0, w.course.boosts[i].cooldown - dt)
+        }
+    }
+    for i in 0u64..w.course.bumper_count.to_u64() {
+        if w.course.bumpers[i].hit_anim > 0.0 {
+            w.course.bumpers[i].hit_anim = gota.math.maxf(0.0, w.course.bumpers[i].hit_anim - dt * 3.8)
+        }
+    }
+    for i in 0u64..w.course.gravity_count.to_u64() {
+        if w.course.gravities[i].cooldown > 0.0 {
+            w.course.gravities[i].cooldown = gota.math.maxf(0.0, w.course.gravities[i].cooldown - dt)
+        }
+    }
+    for i in 0u64..w.course.powerup_count.to_u64() {
+        if w.course.powerups[i].respawn_timer > 0.0 {
+            w.course.powerups[i].respawn_timer = gota.math.maxf(0.0, w.course.powerups[i].respawn_timer - dt)
+        }
+    }
+
+    if w.mode() is .Countdown {
+        w.mode_timer = gota.math.maxf(0.0, w.mode_timer - dt)
+        let elapsed_cd = COUNTDOWN_SEC - w.mode_timer
+        let stage: u32 = if elapsed_cd >= 2.0 {
+            2
+        } else if elapsed_cd >= 0.3 {
+            1
+        } else {
+            0
+        }
+        if stage > w.last_countdown_stage {
+            w.last_countdown_stage = stage
+            ev.countdown_cue = if stage == 1 { CUE_READY } else { CUE_SET }
+        }
+        w.body.friction = 0.0
+        w.body.gravity_up = w.gravity.up
+        w.body.gravity_mag = w.gravity.mag
+        let s_in = gota.physics.SphereInput {
+            move_dir
+            jump: false
+            boost_dir: gota.math.ZERO
+        }
+        let _ = gota.physics.step_sphere(mut w.body, bvh, w.platforms[0..w.platform_count.to_u64()], w.surfaces, s_in, dt)
+        w.body.pos.x = w.course.start_pos.x
+        w.body.pos.z = w.course.start_pos.z
+        w.body.vel.x = 0.0
+        w.body.vel.z = 0.0
+        if w.mode_timer <= 0.0 {
+            w.body.friction = gota.physics.DEFAULT_FRICTION
+            w.set_mode(.Playing)
+            ev.countdown_cue = CUE_GO
+        }
+        w.last_roll_speed = 0.0
+        w.last_slide_speed = 0.0
+        return ev
+    }
+
+    if w.mode() is .OutOfBounds {
+        w.mode_timer = gota.math.maxf(0.0, w.mode_timer - dt)
+        let _ = gota.physics.step_sphere(mut w.body, bvh, w.platforms[0..w.platform_count.to_u64()], w.surfaces, gota.physics.EMPTY_SPHERE_INPUT, dt)
+        if w.mode_timer <= 0.0 {
+            w.reset_run(true)
+        }
+        w.last_roll_speed = 0.0
+        w.last_slide_speed = 0.0
+        return ev
+    }
+
+    if w.mode() is .Finish {
+        w.mode_timer += dt
+        w.body.vel = w.body.vel.scale(gota.math.expf(-3.8 * dt))
+        w.body.ang_vel = w.body.ang_vel.scale(gota.math.expf(-3.0 * dt))
+        let _ = gota.physics.step_sphere(mut w.body, bvh, w.platforms[0..w.platform_count.to_u64()], w.surfaces, gota.physics.EMPTY_SPHERE_INPUT, dt)
+        w.last_roll_speed = 0.0
+        w.last_slide_speed = 0.0
+        return ev
+    }
+
+    if w.bonus_time_left > 0.0 {
+        w.bonus_time_left = gota.math.maxf(0.0, w.bonus_time_left - dt)
+    } else {
+        w.run_time += dt
+    }
+
+    if use_powerup {
+        match w.held_powerup() {
+            .PaperSpring => {
+                w.body.set_velocity_in_dir(w.gravity.up, 20.0, true)
+                w.set_held_powerup(.None)
+                ev.used_powerup = true
+                ev.event_pos = w.body.pos
+                ev.event_normal = w.gravity.up
+            }
+            .OrigamiCrane => {
+                w.crane_timer = CRANE_DURATION_SEC
+                w.set_held_powerup(.None)
+                ev.used_powerup = true
+                ev.event_pos = w.body.pos
+                ev.event_normal = w.gravity.up
+            }
+            .None => {}
+        }
+    }
+
+    if w.crane_timer > 0.0 {
+        w.crane_timer = gota.math.maxf(0.0, w.crane_timer - dt)
+        w.body.gravity_mag = w.gravity.mag * 0.25
+        w.body.air_accel = 5.0
+    } else {
+        w.body.gravity_mag = w.gravity.mag
+        w.body.air_accel = gota.physics.DEFAULT_AIR_ACCEL
+    }
+    w.body.friction = gota.physics.DEFAULT_FRICTION
+    w.body.gravity_up = w.gravity.up
+
+    let s_in = gota.physics.SphereInput {
+        move_dir
+        jump: jump_pressed
+        boost_dir: gota.math.ZERO
+    }
+    let res = gota.physics.step_sphere(
+        mut w.body,
+        bvh,
+        w.platforms[0..w.platform_count.to_u64()],
+        w.surfaces,
+        s_in,
+        dt,
+    )
+    w.last_roll_speed = res.roll_speed
+    w.last_slide_speed = if w.body.grounded && w.body.last_surface_id == gota.physics.SURFACE_INK_SLICK {
+        gota.math.maxf(res.slide_speed, res.roll_speed)
+    } else {
+        res.slide_speed * 0.35
+    }
+
+    if res.jumped {
+        ev.jumped = true
+        ev.event_pos = w.body.pos
+        ev.event_normal = w.body.last_contact_normal
+    }
+    if res.hit_bumper {
+        ev.hit_bumper = true
+        ev.event_pos = w.body.pos
+        ev.event_normal = w.body.last_contact_normal
+        for i in 0u64..w.course.bumper_count.to_u64() {
+            if w.course.bumpers[i].active && w.course.bumpers[i].pos.dist_sq(w.body.pos) < 2.25 {
+                w.course.bumpers[i].hit_anim = 1.0
+            }
+        }
+    }
+    if res.max_impact_speed > 2.2 && !res.hit_bumper {
+        ev.bounce_speed = res.max_impact_speed
+        ev.event_pos = w.body.pos
+        ev.event_normal = w.body.last_contact_normal
+    }
+
+    for i in 0u64..w.course.boost_count.to_u64() {
+        let bp = w.course.boosts[i]
+        if !bp.active || bp.cooldown > 0.0 { continue }
+        let trig = gota.physics.TriggerVolume.Cylinder {
+            base: bp.pos.sub(bp.up.scale(0.15))
+            up: bp.up
+            radius: 1.05
+            height: 0.9
+        }
+        if trig.overlaps_sphere(w.body.pos, w.body.radius) {
+            w.body.set_velocity_in_dir(bp.dir, bp.speed, true)
+            let spin_axis = bp.up.cross(bp.dir).normalize()
+            let target_w = bp.speed / gota.math.maxf(w.body.radius, 0.05)
+            let cur_w = w.body.ang_vel.dot(spin_axis)
+            if cur_w < target_w {
+                w.body.ang_vel = w.body.ang_vel.add(spin_axis.scale(target_w - cur_w))
+            }
+            w.course.boosts[i].cooldown = BOOST_COOLDOWN_SEC
+            ev.hit_boost = true
+            ev.event_pos = w.body.pos
+            ev.event_normal = bp.up
+        }
+    }
+
+    for i in 0u64..w.course.gem_count.to_u64() {
+        let g = w.course.gems[i]
+        if !g.active || g.collected { continue }
+        let trig = gota.physics.TriggerVolume.Sphere { center: g.pos, radius: 0.42 }
+        if trig.overlaps_sphere(w.body.pos, w.body.radius) {
+            w.course.gems[i].collected = true
+            w.gems_collected += 1
+            ev.picked_gem = true
+            ev.event_pos = g.pos
+            ev.event_normal = g.up
+        }
+    }
+
+    for i in 0u64..w.course.hourglass_count.to_u64() {
+        let h = w.course.hourglasses[i]
+        if !h.active || h.collected { continue }
+        let trig = gota.physics.TriggerVolume.Sphere { center: h.pos, radius: 0.42 }
+        if trig.overlaps_sphere(w.body.pos, w.body.radius) {
+            w.course.hourglasses[i].collected = true
+            w.bonus_time_left += h.bonus_sec
+            w.total_time_bonus += h.bonus_sec
+            ev.picked_hourglass = true
+            ev.event_pos = h.pos
+            ev.event_normal = w.gravity.up
+        }
+    }
+
+    for i in 0u64..w.course.powerup_count.to_u64() {
+        let pu = w.course.powerups[i]
+        if !pu.active || pu.respawn_timer > 0.0 { continue }
+        let trig = gota.physics.TriggerVolume.Sphere { center: pu.pos, radius: 0.48 }
+        if trig.overlaps_sphere(w.body.pos, w.body.radius) {
+            w.set_held_powerup(pu.kind())
+            w.course.powerups[i].respawn_timer = POWERUP_RESPAWN_SEC
+            ev.picked_powerup = true
+            ev.event_pos = pu.pos
+            ev.event_normal = w.gravity.up
+        }
+    }
+
+    for i in 0u64..w.course.gravity_count.to_u64() {
+        let gs = w.course.gravities[i]
+        if !gs.active || gs.cooldown > 0.0 { continue }
+        let trig = gota.physics.TriggerVolume.Sphere { center: gs.pos, radius: gs.radius }
+        if trig.overlaps_sphere(w.body.pos, w.body.radius) {
+            if gs.target_up.dot(w.gravity.up) < 0.99 {
+                w.gravity.set_up(gs.target_up, w.sim_time * 1000.0, false)
+                w.body.gravity_up = w.gravity.up
+                w.course.gravities[i].cooldown = GRAVITY_COOLDOWN_SEC
+                ev.flipped_gravity = true
+                ev.event_pos = gs.pos
+                ev.event_normal = gs.target_up
+            }
+        }
+    }
+
+    if w.gems_collected >= w.course.gem_count {
+        let fin_trig = gota.physics.TriggerVolume.Cylinder {
+            base: w.course.finish_pos
+            up: gota.math.vec3(0.0, 1.0, 0.0)
+            radius: 1.7
+            height: 4.8
+        }
+        if fin_trig.overlaps_sphere(w.body.pos, w.body.radius) {
+            w.set_mode(.Finish)
+            w.mode_timer = 0.0
+            let run_ms = (w.run_time * 1000.0 + 0.5).to_u32()
+            let medal = compute_medal(w.run_time, w.course.par_sec, w.course.gold_sec)
+            w.last_medal = medal
+            let idx = w.course_id.to_u64()
+            let prev = w.records[idx]
+            let is_pb = prev.best_ms == 0 || run_ms < prev.best_ms
+            w.new_personal_best = is_pb
+            if is_pb {
+                w.records[idx].best_ms = run_ms
+                w.records_dirty = true
+            }
+            if medal > prev.medal {
+                w.records[idx].medal = medal
+                w.records_dirty = true
+            }
+            ev.finished = true
+            ev.event_pos = w.course.finish_pos.add(gota.math.vec3(0.0, 1.4, 0.0))
+            ev.event_normal = gota.math.vec3(0.0, 1.0, 0.0)
+            return ev
+        }
+    }
+
+    if w.body.pos.y < w.course.oob_y {
+        w.set_mode(.OutOfBounds)
+        w.mode_timer = OOB_FREEZE_SEC
+        ev.went_oob = true
+        ev.event_pos = w.body.pos
+        ev.event_normal = w.gravity.up
+    }
+
+    ev
+}
+
+pub fn SimWorld.step_tick(
+    mut w: SimWorld,
+    move_dir: gota.math.Vec3,
+    jump_pressed: bool,
+    use_powerup: bool,
+    dt: f32,
+) -> TickEvents {
+    let bvh = w.materialize_bvh()
+    w.step_tick_with_bvh(bvh, move_dir, jump_pressed, use_powerup, dt)
+}

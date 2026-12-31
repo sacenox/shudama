@@ -1,0 +1,370 @@
+namespace shudama.sim
+
+pub const ASSET_MARBLE: u32 = 0
+pub const ASSET_TRACK_STRAIGHT: u32 = 1
+pub const ASSET_TRACK_RAMP: u32 = 2
+pub const ASSET_TRACK_CURVE: u32 = 3
+pub const ASSET_TRACK_RAIL: u32 = 4
+pub const ASSET_TRACK_PLATFORM: u32 = 5
+pub const ASSET_TRACK_LOOP_SEG: u32 = 6
+pub const ASSET_PROP_START: u32 = 7
+pub const ASSET_PROP_FINISH: u32 = 8
+pub const ASSET_PROP_GEM: u32 = 9
+pub const ASSET_PROP_BOOST: u32 = 10
+pub const ASSET_PROP_BUMPER: u32 = 11
+pub const ASSET_PROP_GRAVITY: u32 = 12
+pub const ASSET_PROP_CRANE: u32 = 13
+pub const ASSET_PROP_SPRING: u32 = 14
+pub const ASSET_PROP_HOURGLASS: u32 = 15
+
+pub const CUE_ROLL: u32 = 1
+pub const CUE_SLIDE: u32 = 2
+pub const CUE_READY: u32 = 3
+pub const CUE_SET: u32 = 4
+pub const CUE_GO: u32 = 5
+pub const CUE_JUMP: u32 = 6
+pub const CUE_BOUNCE: u32 = 7
+pub const CUE_GEM: u32 = 8
+pub const CUE_BOOST: u32 = 9
+pub const CUE_BUMPER: u32 = 10
+pub const CUE_GRAVITY: u32 = 11
+pub const CUE_POWERUP: u32 = 12
+pub const CUE_HOURGLASS: u32 = 13
+pub const CUE_FINISH: u32 = 14
+pub const CUE_OOB: u32 = 15
+pub const CUE_UI: u32 = 16
+
+pub const COURSE_COUNT: u32 = 3
+pub const MAX_TILES: u64 = 48
+pub const MAX_PLATFORMS: u64 = 4
+pub const MAX_GEMS: u64 = 16
+pub const MAX_BOOSTS: u64 = 8
+pub const MAX_BUMPERS: u64 = 8
+pub const MAX_GRAVITIES: u64 = 8
+pub const MAX_POWERUPS: u64 = 6
+pub const MAX_HOURGLASSES: u64 = 6
+
+pub const LOOP_RADIUS: f32 = 4.5836624
+pub const COUNTDOWN_SEC: f32 = 3.5
+pub const OOB_FREEZE_SEC: f32 = 2.0
+pub const CRANE_DURATION_SEC: f32 = 5.0
+pub const POWERUP_RESPAWN_SEC: f32 = 7.0
+pub const GRAVITY_COOLDOWN_SEC: f32 = 1.6
+pub const BOOST_COOLDOWN_SEC: f32 = 0.22
+
+pub const MEDAL_NONE: u32 = 0
+pub const MEDAL_FINISHED: u32 = 1
+pub const MEDAL_CRIMSON: u32 = 2
+pub const MEDAL_GOLD: u32 = 3
+
+@derive(Copy)
+pub enum GameMode {
+    CourseDesk
+    Countdown
+    Playing
+    OutOfBounds
+    Finish
+}
+
+@derive(Copy)
+pub enum PowerupKind {
+    None
+    OrigamiCrane
+    PaperSpring
+}
+
+@derive(Copy)
+pub enum TileKind {
+    Straight
+    Ramp
+    Curve
+    Rail
+    LoopSeg
+}
+
+@repr(C)
+@derive(Copy)
+pub struct CourseRecord {
+    pub best_ms: u32
+    pub medal: u32
+}
+
+pub const EMPTY_RECORD: CourseRecord = CourseRecord { best_ms: 0, medal: MEDAL_NONE }
+
+@repr(C)
+@derive(Copy)
+pub struct TilePlacement {
+    pub kind_id: u32
+    pub pos: gota.math.Vec3
+    pub yaw: f32
+    pub pitch_x: f32
+    pub shear_x: f32
+    pub surface_id: u32
+    pub ink_slick: bool
+}
+
+pub const EMPTY_TILE: TilePlacement = TilePlacement {
+    kind_id: 0
+    pos: gota.math.ZERO
+    yaw: 0.0
+    pitch_x: 0.0
+    shear_x: 0.0
+    surface_id: gota.physics.SURFACE_PAPER
+    ink_slick: false
+}
+
+pub fn tile_kind_code(k: TileKind) -> u32 {
+    match k {
+        .Straight => 0
+        .Ramp => 1
+        .Curve => 2
+        .Rail => 3
+        .LoopSeg => 4
+    }
+}
+
+pub fn TilePlacement.kind(t: TilePlacement) -> TileKind {
+    if t.kind_id == 1 {
+        .Ramp
+    } else if t.kind_id == 2 {
+        .Curve
+    } else if t.kind_id == 3 {
+        .Rail
+    } else if t.kind_id == 4 {
+        .LoopSeg
+    } else {
+        .Straight
+    }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PlatformDef {
+    pub a: gota.math.Vec3
+    pub b: gota.math.Vec3
+    pub period: f32
+    pub phase: f32
+    pub surface_id: u32
+    pub active: bool
+}
+
+pub const EMPTY_PLATFORM_DEF: PlatformDef = PlatformDef {
+    a: gota.math.ZERO
+    b: gota.math.ZERO
+    period: 4.0
+    phase: 0.0
+    surface_id: gota.physics.SURFACE_PAPER
+    active: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct GemProp {
+    pub pos: gota.math.Vec3
+    pub up: gota.math.Vec3
+    pub phase: f32
+    pub collected: bool
+    pub active: bool
+}
+
+pub const EMPTY_GEM: GemProp = GemProp {
+    pos: gota.math.ZERO
+    up: gota.math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    phase: 0.0
+    collected: false
+    active: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct BoostPad {
+    pub pos: gota.math.Vec3
+    pub dir: gota.math.Vec3
+    pub up: gota.math.Vec3
+    pub yaw: f32
+    pub pitch_x: f32
+    pub speed: f32
+    pub cooldown: f32
+    pub active: bool
+}
+
+pub const EMPTY_BOOST: BoostPad = BoostPad {
+    pos: gota.math.ZERO
+    dir: gota.math.Vec3 { x: 0.0, y: 0.0, z: -1.0 }
+    up: gota.math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    yaw: 0.0
+    pitch_x: 0.0
+    speed: 22.0
+    cooldown: 0.0
+    active: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct BumperProp {
+    pub pos: gota.math.Vec3
+    pub up: gota.math.Vec3
+    pub yaw: f32
+    pub impulse: f32
+    pub hit_anim: f32
+    pub active: bool
+}
+
+pub const EMPTY_BUMPER: BumperProp = BumperProp {
+    pos: gota.math.ZERO
+    up: gota.math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    yaw: 0.0
+    impulse: 15.0
+    hit_anim: 0.0
+    active: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct GravitySeal {
+    pub pos: gota.math.Vec3
+    pub target_up: gota.math.Vec3
+    pub yaw: f32
+    pub pitch_x: f32
+    pub radius: f32
+    pub cooldown: f32
+    pub active: bool
+}
+
+pub const EMPTY_GRAVITY_SEAL: GravitySeal = GravitySeal {
+    pos: gota.math.ZERO
+    target_up: gota.math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    yaw: 0.0
+    pitch_x: 0.0
+    radius: 1.15
+    cooldown: 0.0
+    active: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PowerupPickup {
+    pub pos: gota.math.Vec3
+    pub kind_id: u32
+    pub respawn_timer: f32
+    pub active: bool
+}
+
+pub const EMPTY_POWERUP: PowerupPickup = PowerupPickup {
+    pos: gota.math.ZERO
+    kind_id: 0
+    respawn_timer: 0.0
+    active: false
+}
+
+pub fn PowerupPickup.kind(p: PowerupPickup) -> PowerupKind {
+    powerup_from_code(p.kind_id)
+}
+
+@repr(C)
+@derive(Copy)
+pub struct HourglassPickup {
+    pub pos: gota.math.Vec3
+    pub bonus_sec: f32
+    pub collected: bool
+    pub active: bool
+}
+
+pub const EMPTY_HOURGLASS: HourglassPickup = HourglassPickup {
+    pos: gota.math.ZERO
+    bonus_sec: 5.0
+    collected: false
+    active: false
+}
+
+@derive(Copy)
+pub struct TickEvents {
+    pub jumped: bool
+    pub hit_bumper: bool
+    pub hit_boost: bool
+    pub picked_gem: bool
+    pub picked_powerup: bool
+    pub used_powerup: bool
+    pub picked_hourglass: bool
+    pub flipped_gravity: bool
+    pub finished: bool
+    pub went_oob: bool
+    pub countdown_cue: u32
+    pub bounce_speed: f32
+    pub event_pos: gota.math.Vec3
+    pub event_normal: gota.math.Vec3
+}
+
+pub const EMPTY_TICK_EVENTS: TickEvents = TickEvents {
+    jumped: false
+    hit_bumper: false
+    hit_boost: false
+    picked_gem: false
+    picked_powerup: false
+    used_powerup: false
+    picked_hourglass: false
+    flipped_gravity: false
+    finished: false
+    went_oob: false
+    countdown_cue: 0
+    bounce_speed: 0.0
+    event_pos: gota.math.ZERO
+    event_normal: gota.math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+pub fn TilePlacement.model_mat4(t: TilePlacement) -> gota.math.Mat4 {
+    let shear = gota.math.Mat4 {
+        m: [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            -t.shear_x, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        ]
+    }
+    let rx = gota.math.mat4_rotation_x(t.pitch_x)
+    let ry = gota.math.mat4_rotation_y(t.yaw)
+    let tr = gota.math.mat4_translation(t.pos.x, t.pos.y, t.pos.z)
+    gota.math.mat4_mul(tr, gota.math.mat4_mul(ry, gota.math.mat4_mul(rx, shear)))
+}
+
+pub fn mode_code(m: GameMode) -> u32 {
+    match m {
+        .CourseDesk => 0
+        .Countdown => 1
+        .Playing => 2
+        .OutOfBounds => 3
+        .Finish => 4
+    }
+}
+
+pub fn mode_from_code(code: u32) -> GameMode {
+    if code == 1 {
+        .Countdown
+    } else if code == 2 {
+        .Playing
+    } else if code == 3 {
+        .OutOfBounds
+    } else if code == 4 {
+        .Finish
+    } else {
+        .CourseDesk
+    }
+}
+
+pub fn powerup_code(p: PowerupKind) -> u32 {
+    match p {
+        .None => 0
+        .OrigamiCrane => 1
+        .PaperSpring => 2
+    }
+}
+
+pub fn powerup_from_code(code: u32) -> PowerupKind {
+    if code == 1 {
+        .OrigamiCrane
+    } else if code == 2 {
+        .PaperSpring
+    } else {
+        .None
+    }
+}

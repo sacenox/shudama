@@ -1,0 +1,158 @@
+namespace shudama.sim
+
+priv fn push_tri(
+    mut tris: Vec<gota.physics.Tri>,
+    mat: gota.math.Mat4,
+    a: gota.math.Vec3,
+    b: gota.math.Vec3,
+    c: gota.math.Vec3,
+    surface_id: u32,
+    body_id: i32,
+) {
+    let wa = gota.math.mat4_transform_point(mat, a)
+    let wb = gota.math.mat4_transform_point(mat, b)
+    let wc = gota.math.mat4_transform_point(mat, c)
+    tris.push(gota.physics.Tri.new(wa, wb, wc, surface_id, body_id))
+}
+
+priv fn push_quad(
+    mut tris: Vec<gota.physics.Tri>,
+    mat: gota.math.Mat4,
+    p0: gota.math.Vec3,
+    p1: gota.math.Vec3,
+    p2: gota.math.Vec3,
+    p3: gota.math.Vec3,
+    surface_id: u32,
+    body_id: i32,
+) {
+    push_tri(mut tris, mat, p0, p1, p2, surface_id, body_id)
+    push_tri(mut tris, mat, p0, p2, p3, surface_id, body_id)
+}
+
+priv fn push_box(
+    mut tris: Vec<gota.physics.Tri>,
+    mat: gota.math.Mat4,
+    x0: f32, y0: f32, z0: f32,
+    x1: f32, y1: f32, z1: f32,
+    surface_id: u32,
+    body_id: i32,
+) {
+    let a = gota.math.vec3(x0, y1, z0)
+    let b = gota.math.vec3(x0, y1, z1)
+    let c = gota.math.vec3(x1, y1, z1)
+    let d = gota.math.vec3(x1, y1, z0)
+    let e = gota.math.vec3(x0, y0, z0)
+    let f = gota.math.vec3(x0, y0, z1)
+    let g = gota.math.vec3(x1, y0, z1)
+    let h = gota.math.vec3(x1, y0, z0)
+    push_quad(mut tris, mat, a, b, c, d, surface_id, body_id)
+    push_quad(mut tris, mat, e, h, g, f, surface_id, body_id)
+    push_quad(mut tris, mat, b, f, g, c, surface_id, body_id)
+    push_quad(mut tris, mat, d, h, e, a, surface_id, body_id)
+    push_quad(mut tris, mat, a, e, f, b, surface_id, body_id)
+    push_quad(mut tris, mat, c, g, h, d, surface_id, body_id)
+}
+
+priv fn curve_arc_pt(r: f32, k: u32, segs: u32) -> (f32, f32) {
+    let a = 1.5707963f32 + 1.5707963f32 * k.to_f32() / segs.to_f32()
+    (2.0 + r * gota.math.cosf(a), 2.0 - r * gota.math.sinf(a))
+}
+
+pub fn append_tile_tris(mut tris: Vec<gota.physics.Tri>, tile: TilePlacement, body_id: i32) {
+    let mat = tile.model_mat4()
+    let sid = tile.surface_id
+    match tile.kind() {
+        .Straight => {
+            push_box(mut tris, mat, -2.0, -0.28, -2.0, 2.0, 0.0, 2.0, sid, body_id)
+        }
+        .Ramp => {
+            let fl = gota.math.vec3(-2.0, 0.0, 2.0)
+            let fr = gota.math.vec3(2.0, 0.0, 2.0)
+            let br = gota.math.vec3(2.0, 2.0, -2.0)
+            let bl = gota.math.vec3(-2.0, 2.0, -2.0)
+            let bfl = gota.math.vec3(-2.0, -0.28, 2.0)
+            let bfr = gota.math.vec3(2.0, -0.28, 2.0)
+            let bbr = gota.math.vec3(2.0, -0.28, -2.0)
+            let bbl = gota.math.vec3(-2.0, -0.28, -2.0)
+            push_quad(mut tris, mat, bl, fl, fr, br, sid, body_id)
+            push_quad(mut tris, mat, bbl, bbr, bfr, bfl, sid, body_id)
+            push_quad(mut tris, mat, br, fr, bfr, bbr, sid, body_id)
+            push_quad(mut tris, mat, fl, bl, bbl, bfl, sid, body_id)
+            push_quad(mut tris, mat, br, bbr, bbl, bl, sid, body_id)
+            push_quad(mut tris, mat, fl, bfl, bfr, fr, sid, body_id)
+        }
+        .Curve => {
+            let segs: u32 = 8
+            let piv_top = gota.math.vec3(2.0, 0.0, 2.0)
+            let piv_bot = gota.math.vec3(2.0, -0.28, 2.0)
+            for k in 0u32..segs {
+                let (x0, z0) = curve_arc_pt(4.0, k, segs)
+                let (x1, z1) = curve_arc_pt(4.0, k + 1, segs)
+                let p0 = gota.math.vec3(x0, 0.0, z0)
+                let p1 = gota.math.vec3(x1, 0.0, z1)
+                push_tri(mut tris, mat, piv_top, p0, p1, sid, body_id)
+                push_tri(mut tris, mat, piv_bot, gota.math.vec3(x1, -0.28, z1), gota.math.vec3(x0, -0.28, z0), sid, body_id)
+                let (ix0, iz0) = curve_arc_pt(3.85, k, segs)
+                let (ix1, iz1) = curve_arc_pt(3.85, k + 1, segs)
+                let (tx0, tz0) = curve_arc_pt(3.93, k, segs)
+                let (tx1, tz1) = curve_arc_pt(3.93, k + 1, segs)
+                let c0 = gota.math.vec3(ix0, 0.0, iz0)
+                let c1 = gota.math.vec3(ix1, 0.0, iz1)
+                let c2 = gota.math.vec3(tx1, 0.185, tz1)
+                let c3 = gota.math.vec3(tx0, 0.185, tz0)
+                push_quad(mut tris, mat, c0, c3, c2, c1, gota.physics.SURFACE_PAPER, body_id)
+                let o0 = gota.math.vec3(x0, 0.185, z0)
+                let o1 = gota.math.vec3(x1, 0.185, z1)
+                push_quad(mut tris, mat, c3, o0, o1, c2, gota.physics.SURFACE_PAPER, body_id)
+            }
+        }
+        .Rail => {
+            push_box(mut tris, mat, -0.175, 0.0, -2.0, 0.175, 0.45, 2.0, gota.physics.SURFACE_PAPER, body_id)
+        }
+        .LoopSeg => {
+            let rr = LOOP_RADIUS
+            let thetas = [0.0f32, 0.26179939, 0.52359878]
+            for s in 0u64..2u64 {
+                let th0 = thetas[s]
+                let th1 = thetas[s + 1]
+                let y0 = rr - rr * gota.math.cosf(th0)
+                let z0 = -rr * gota.math.sinf(th0)
+                let y1 = rr - rr * gota.math.cosf(th1)
+                let z1 = -rr * gota.math.sinf(th1)
+                let p0 = gota.math.vec3(-1.6, y0, z0)
+                let p1 = gota.math.vec3(1.6, y0, z0)
+                let p2 = gota.math.vec3(1.6, y1, z1)
+                let p3 = gota.math.vec3(-1.6, y1, z1)
+                push_quad(mut tris, mat, p3, p0, p1, p2, sid, body_id)
+
+                let ly0 = rr - (rr - 0.16) * gota.math.cosf(th0)
+                let lz0 = -(rr - 0.16) * gota.math.sinf(th0)
+                let ly1 = rr - (rr - 0.16) * gota.math.cosf(th1)
+                let lz1 = -(rr - 0.16) * gota.math.sinf(th1)
+                push_quad(
+                    mut tris, mat,
+                    gota.math.vec3(-1.47, y1, z1),
+                    gota.math.vec3(-1.47, y0, z0),
+                    gota.math.vec3(-1.52, ly0, lz0),
+                    gota.math.vec3(-1.52, ly1, lz1),
+                    gota.physics.SURFACE_PAPER, body_id,
+                )
+                push_quad(
+                    mut tris, mat,
+                    gota.math.vec3(1.52, ly1, lz1),
+                    gota.math.vec3(1.52, ly0, lz0),
+                    gota.math.vec3(1.47, y0, z0),
+                    gota.math.vec3(1.47, y1, z1),
+                    gota.physics.SURFACE_PAPER, body_id,
+                )
+            }
+        }
+    }
+}
+
+pub fn append_bumper_tris(mut tris: Vec<gota.physics.Tri>, bumper: BumperProp, body_id: i32) {
+    let ry = gota.math.mat4_rotation_y(bumper.yaw)
+    let tr = gota.math.mat4_translation(bumper.pos.x, bumper.pos.y, bumper.pos.z)
+    let mat = gota.math.mat4_mul(tr, ry)
+    push_box(mut tris, mat, -0.425, 0.0, -0.425, 0.425, 0.95, 0.425, gota.physics.SURFACE_BUMPER, body_id)
+}
