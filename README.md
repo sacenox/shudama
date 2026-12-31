@@ -9,7 +9,7 @@
 **Shudama** pairs tactile **Rubric Fold** visuals—folded bone-cream cotton paper tracks floating above sunlit slate-cream clouds, brushed sumi-ink borders, and a glossy arterial-red sealing-wax marble—with tight, deterministic 120 Hz rolling-marble physics modeled on the MIT-licensed [`Vanilagy/MarbleBlast`](https://github.com/Vanilagy/MarbleBlast) behavioral oracle.
 
 - **Pure Blood Runtime (`game/`):** Deterministic 120 Hz fixed-timestep simulation, camera, VFX emission, and diegetic paper-slip HUD compiled to a compact LTO WebAssembly binary (`caps: []`).
-- **Engine-First Architecture ([Gota](https://github.com/sacenox/gota)):** Consumes `gota.*` packages and the zero-dependency WebGL2 + Web Audio browser shell; new reusable engine capabilities (`gota.physics`, `gota.vfx`, `gota.input`, velocity-pitched audio) live upstream in `sacenox/gota`.
+- **Engine-First Architecture ([Gota](https://github.com/sacenox/gota) `v0.4.0`):** Consumes pinned `gota.*` packages and the zero-dependency WebGL2 + Web Audio browser shell; new reusable engine capabilities (`gota.physics`, `gota.vfx`, `gota.input`, textured UI sprites, rotated SDF text, and velocity-pitched audio) live upstream in `sacenox/gota`.
 - **Zero DOM Gameplay UI:** Every counter slip, stamped `READY · SET · GO!` hanko, brushstroke speed bar, Origami Course Select Desk, and Course Complete Medal Slip renders inside WebGL2 via Blood render commands and SDF typography.
 
 ## Quickstart
@@ -37,7 +37,7 @@ Open `http://127.0.0.1:4191` in a WebGL2-capable browser (pass a custom port as 
 - **8 Handcrafted Origami Courses:** `01 FIRST FOLD`, `02 INK SLALOM`, `03 GRAVITY LOOP`, `04 WET CALLIGRAPHY`, `05 TEAR ALONG THE FOLD`, `06 URCHIN GAUNTLET`, `07 CRIMSON SPIRE`, and `08 ORIGAMI CATHEDRAL`.
 - **5 Powerups & Hazards:** Origami Crane (Gyrocopter glide), Paper Spring (Super Jump), Super Speed ink flare, Shock Absorber wax ring, Time-Fold Hourglass (`-5s` clock pause), Hanko gravity-flip seals, wet sumi-ink slicks, hinged paper trapdoors, moving cardstock platforms, and spiky kusudama mines.
 - **20 Hz Personal-Best Ghost Replays & Medals:** Automatic local persistence for best times, Gold & Crimson Wax Seals, and toggleable PB ghost marble racing.
-- **Pure-Blood Audio & Art:** 23 sculpted Rubric Fold GLBs with baked fold-crease AO/grain PBR textures and 20 synthesized 22050 Hz WAV cues (including velocity-pitched rolling and ink-sliding loops).
+- **Pure-Blood Audio & Artisanal Rubric Fold Art:** 23 sculpted Rubric Fold GLBs with baked fold-crease AO/grain PBR textures, 4 artisanal RGBA GPU atlases (`ui-atlas.png`, `course-cards.png`, `desk-wood.png`, `vfx-atlas.png`) for deckled washi paper slips, hinoki desk, hand-inked architectural course sketches, and surface-aligned dry-brush sumi-ink VFX, plus 20 synthesized 22050 Hz WAV cues (including velocity-pitched rolling and ink-sliding loops).
 
 ## Controls
 
