@@ -1,6 +1,6 @@
 # Shudama (朱玉)
 
-A 3D origami and sealing-wax marble platformer built in Blood (`wasm32-unknown-unknown` and native Linux GLES 3.0) on [Gota](https://github.com/sacenox/gota) `v0.8.2`.
+A 3D origami and sealing-wax marble platformer built in Blood (`wasm32-unknown-unknown` and native Linux GLES 3.0) on [Gota](https://github.com/sacenox/gota) `v0.8.4`.
 
 **Play live:** [https://shudama.xonecas.io](https://shudama.xonecas.io)
 
@@ -8,11 +8,11 @@ A 3D origami and sealing-wax marble platformer built in Blood (`wasm32-unknown-u
 
 ![Shudama Origami Course Select Desk](assets/gameplay-course-desk.png)
 
-Roll a red sealing-wax marble across folded cotton-paper courses suspended above sunlit clouds. The simulation runs at a fixed 120 Hz tick modeled on the MIT-licensed [Vanilagy/MarbleBlast](https://github.com/Vanilagy/MarbleBlast) physics rules. All gameplay logic, camera control, VFX emission, audio triggers, and HUD layout compile from pure Blood (`caps: []`) into both a 371 KB WebAssembly module (WebGL2) and a native Linux Wayland, X11, and headless GLES 3.0 binary (`build/shudama-native`).
+Roll a red sealing-wax marble across folded cotton-paper courses suspended above sunlit clouds. The simulation runs at a fixed 120 Hz tick modeled on the MIT-licensed [Vanilagy/MarbleBlast](https://github.com/Vanilagy/MarbleBlast) physics rules. All gameplay logic, camera control, VFX emission, audio triggers, and HUD layout compile from pure Blood (`caps: []`) into both a 378 KB WebAssembly module (WebGL2) and a native Linux Wayland, X11, and headless GLES 3.0 binary (`build/shudama-native`).
 
 ## Run locally
 
-Requirements: `blood` (`0.0.28+` with the `wasm32-unknown-unknown` target for web builds), `caddy` (or any static file server for `web/`), and a WebGL2 browser or Linux GLES 3.0 driver (Wayland, X11, or headless EGL).
+Requirements: `blood` (`0.0.29+` with the `wasm32-unknown-unknown` target for web builds), `caddy` (or any static file server for `web/`), and a WebGL2 browser or Linux GLES 3.0 driver (Wayland, X11, or headless EGL).
 
 Run headless physics, simulation, and native host tests:
 
@@ -72,9 +72,9 @@ Common flags:
 
 ## Layout
 
-- `game/`: Pure Blood (`caps: []`) simulation, 120 Hz physics, courses, ghost playback, camera, and HUD/scene emitters on [Gota](https://github.com/sacenox/gota) `v0.8.2`.
-- `native/`: Native Linux GLES 3.0 host (`shudama_native`) running `shudama.State` in-process over Wayland, X11, or headless EGL with PulseAudio/ALSA/null audio and XDG persistence, plus vendored `gota` `v0.8.2` FFI packages under `native/vendor/gota/`.
-- `web/`: Thin zero-dependency WebGL2 and Web Audio shell synced from `sacenox/gota` `v0.8.2`, plus models, textures, and WAV audio.
+- `game/`: Pure Blood (`caps: []`) simulation, 120 Hz physics, courses, ghost playback, camera, and HUD/scene emitters on [Gota](https://github.com/sacenox/gota) `v0.8.4`.
+- `native/`: Native Linux GLES 3.0 host (`shudama_native`) running `shudama.State` in-process over Wayland, X11, or headless EGL with PulseAudio/ALSA/null audio and XDG persistence, plus vendored `gota` `v0.8.4` FFI packages under `native/vendor/gota/`.
+- `web/`: Thin zero-dependency WebGL2 and Web Audio shell synced from `sacenox/gota` `v0.8.4`, plus models, textures, and WAV audio.
 - `art/` and `tools/`: Blood asset pipelines (Baku) for models, PBR bakes, SDF font, and WAV synthesis.
 - `scripts/`: Build (`build.sh`, `build-native.sh`), local server (`serve.sh`), art/audio rebuilds, and headless Chromium screenshot capture (`shots.sh`).
 
