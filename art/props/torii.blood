@@ -1,0 +1,89 @@
+use baku;
+
+fn deckle_poly(h: f32, per_side: u64, depth: f32, seed: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let corners: [f32] = [-h, -h, h, -h, h, h, -h, h]
+    for side in 0u64..4u64 {
+        let ax = corners[side * 2u64]
+        let ay = corners[side * 2u64 + 1u64]
+        let bx = corners[((side + 1u64) % 4u64) * 2u64]
+        let by = corners[((side + 1u64) % 4u64) * 2u64 + 1u64]
+        let nx = (by - ay) / (2.0f32 * h)
+        let ny = -(bx - ax) / (2.0f32 * h)
+        for k in 0u64..per_side {
+            let t = k.to_f32() / per_side.to_f32()
+            let d = if k == 0u64 { 0.0f32 } else { depth * (0.25f32 + 0.75f32 * hash2(k.to_f32() + side.to_f32() * 31.0f32, seed)) }
+            out.push(ax + (bx - ax) * t - nx * d)
+            out.push(ay + (by - ay) * t - ny * d)
+        }
+    }
+    out
+}
+
+fn kasagi_zb(x: f32) -> f32 {
+    2.92f32 + 0.12f32 * std.f32.pow(std.f32.abs(x) / 1.7f32, 2.4f32)
+}
+
+fn curved_beam(s: baku.Scene, name: str, half_x: f32, half_y: f32, dz0: f32, dz1: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let n = 33u64
+    let rings: Vec<f32> = []
+    for i in 0u64..n {
+        let x = -half_x + 2.0f32 * half_x * i.to_f32() / (n - 1u64).to_f32()
+        let zb = kasagi_zb(x)
+        let pts: [f32] = [x, -half_y, zb + dz0, x, half_y, zb + dz0, x, half_y, zb + dz1, x, -half_y, zb + dz1]
+        for v in pts { rings.push(v) }
+    }
+    loft(s, name, rings, 4u64, true, 0.0f32, mat)?
+}
+
+fn octagon(cx: f32, cy: f32, r: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u64..8u64 {
+        let a = tau() * (i.to_f32() + 0.5f32) / 8.0f32
+        out.push(cx + r * std.f32.cos(a))
+        out.push(cy + r * std.f32.sin(a))
+    }
+    out
+}
+
+pub fn build_finish(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let top = make_mat(s, FoldSpec {
+        relief: -1.0,
+        relief_darken: 0.5,
+        overlays: [Overlay { img: plinth_stamp(s)?, u0: -1.3, v0: -1.3, u1: 1.3, v1: 1.3, face_axis: 2u32, face_min: 0.5 }],
+        ..paper_spec("PlinthPaper")
+    })?
+    let base = make_mat(s, FoldSpec { edge_strength: 0.6, ..shadow_paper_spec("PlinthBase") })?
+    let red = make_mat(s, FoldSpec { edge_strength: 0.8, ..vermilion_spec("ToriiVermilion") })?
+    let ink = make_mat(s, FoldSpec { edge_strength: 0.55, ..ink_card_spec("ToriiInk") })?
+    let gold = make_mat(s, gold_spec("ToriiGold"))?
+
+    let root = prism(s, "Finish", deckle_poly(1.3, 40u64, 0.022, 3.0), 2u32, 0.07, 0.12, top.mat)?
+    let parts: Vec<baku.Obj> = [
+        slab(s, "PlinthBase", -1.27, -1.27, 0.0, 1.27, 1.27, 0.07, base.mat)?,
+    ]
+    let xs: [f32] = [-1.1, 1.1]
+    for x in xs {
+        parts.push(prism(s, "Post", octagon(x, 0.0, 0.11), 2u32, 0.12, 2.93, red.mat)?)
+        parts.push(prism(s, "Kamaki", octagon(x, 0.0, 0.15), 2u32, 0.12, 0.32, ink.mat)?)
+        parts.push(prism(s, "Collar", octagon(x, 0.0, 0.125), 2u32, 2.18, 2.24, ink.mat)?)
+    }
+    parts.push(slab(s, "Nuki", -1.45, -0.075, 2.30, 1.45, 0.075, 2.44, red.mat)?)
+    parts.push(slab(s, "Gakuzuka", -0.08, -0.06, 2.44, 0.08, 0.06, 2.93, red.mat)?)
+    parts.push(slab(s, "Plaque", -0.14, -0.10, 2.50, 0.14, -0.06, 2.86, ink.mat)?)
+    parts.push(prism(s, "Seal", circle_ring2(0.0, 2.68, 0.062, 24u64), 1u32, -0.112, -0.10, gold.mat)?)
+    parts.push(curved_beam(s, "Shimaki", 1.62, 0.11, 0.0, 0.08, red.mat)?)
+    parts.push(curved_beam(s, "Kasagi", 1.7, 0.14, 0.08, 0.16, ink.mat)?)
+    let _ = join_all(root, parts)?
+    finish_piece(s, root, [top, base, red, ink, gold], "prop-finish", false)?
+}
+
+fn circle_ring2(cx: f32, cy: f32, r: f32, n: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u64..n {
+        let a = tau() * i.to_f32() / n.to_f32()
+        out.push(cx + r * std.f32.cos(a))
+        out.push(cy + r * std.f32.sin(a))
+    }
+    out
+}

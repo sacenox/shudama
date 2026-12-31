@@ -1,0 +1,123 @@
+use baku;
+
+fn grain_mask(u: f32, v: f32, seed: f32) -> f32 {
+    let n = vnoise2(u * 46.0f32, v * 46.0f32, seed) * 0.65f32 + vnoise2(u * 140.0f32, v * 140.0f32, seed + 3.0f32) * 0.35f32
+    if n > 0.3f32 { 1.0f32 } else { 0.25f32 + 2.5f32 * n }
+}
+
+fn apply_grain(mut st: Stamp, seed: f32) {
+    let px = (st.u1 - st.u0) / st.n.to_f32()
+    let py = (st.v1 - st.v0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * py
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let k = j * st.n + i
+            if st.b[k] > 0.0f32 { st.b[k] = st.b[k] * grain_mask(u, v, seed) }
+        }
+    }
+}
+
+fn rim_box(mut st: Stamp, hx: f32, hy: f32, w: f32) {
+    let px = (st.u1 - st.u0) / st.n.to_f32()
+    let py = (st.v1 - st.v0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * py
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let m = std.f32.max(std.f32.abs(u) - (hx - w), std.f32.abs(v) - (hy - w))
+            put(mut st, 0u32, j * st.n + i, clamp01(m / px + 0.5f32))
+        }
+    }
+}
+
+pub fn boost_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -0.9, -1.2, 0.9, 1.2)
+    rim_box(mut st, 0.9, 1.2, 0.035)
+    brush(mut st, 0u32, [-0.80, -1.12, -0.78, -0.2, -0.80, 0.9], [0.022, 0.03, 0.012], 0.45, 4.0)
+    brush(mut st, 0u32, [0.80, -1.12, 0.79, -0.1, 0.80, 0.9], [0.022, 0.03, 0.012], 0.45, 8.0)
+    crease(mut st, -0.9, -1.2, 0.9, 1.2, 0.02)
+    crease(mut st, 0.9, -1.2, -0.9, 1.2, 0.02)
+    crease(mut st, 0.0, -1.2, 0.0, 1.2, 0.015)
+    stamp_image(s, st, "BoostCard")?
+}
+
+pub fn hanko_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -0.7, -0.7, 0.7, 0.7)
+    ring(mut st, 2u32, 0.0, 0.0, 0.53, 0.06)
+    ring(mut st, 2u32, 0.0, 0.0, 0.455, 0.016)
+    line(mut st, 2u32, 0.0, -0.27, 0.0, 0.27, 0.02)
+    line(mut st, 2u32, 0.0, 0.35, -0.12, 0.21, 0.02)
+    line(mut st, 2u32, 0.0, 0.35, 0.12, 0.21, 0.02)
+    line(mut st, 2u32, 0.0, -0.35, -0.12, -0.21, 0.02)
+    line(mut st, 2u32, 0.0, -0.35, 0.12, -0.21, 0.02)
+    let left: Vec<f32> = []
+    let right: Vec<f32> = []
+    let wl: Vec<f32> = []
+    for k in 0u64..17u64 {
+        let t = k.to_f32() / 16.0f32
+        let a = 1.85f32 + 2.6f32 * t
+        left.push(0.30f32 * std.f32.cos(a))
+        left.push(0.30f32 * std.f32.sin(a))
+        let b = -1.3f32 + 2.6f32 * t
+        right.push(0.30f32 * std.f32.cos(b))
+        right.push(0.30f32 * std.f32.sin(b))
+        wl.push(0.012f32 + 0.024f32 * std.f32.sin(3.14159265f32 * t))
+    }
+    brush(mut st, 2u32, left, wl, 0.1, 2.0)
+    brush(mut st, 2u32, right, wl, 0.1, 6.0)
+    disk(mut st, 2u32, 0.0, 0.0, 0.05)
+    apply_grain(mut st, 5.0)
+    crease(mut st, -0.7, 0.0, 0.7, 0.0, 0.01)
+    crease(mut st, 0.0, -0.7, 0.0, 0.7, 0.01)
+    stamp_image(s, st, "HankoSeal")?
+}
+
+pub fn enso_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -1.2, -1.2, 1.2, 1.2)
+    rim_box(mut st, 1.2, 1.2, 0.04)
+    let pts: Vec<f32> = []
+    let ws: Vec<f32> = []
+    let n = 48u64
+    for k in 0u64..(n + 1u64) {
+        let t = k.to_f32() / n.to_f32()
+        let a = 1.75f32 + 5.75f32 * t
+        let r = 0.76f32 + 0.025f32 * std.f32.sin(t * 9.0f32) + 0.04f32 * t
+        pts.push(0.03f32 + r * std.f32.cos(a))
+        pts.push(0.04f32 + r * std.f32.sin(a))
+        let w = if t < 0.06f32 { 0.06f32 + 1.2f32 * t } else { 0.135f32 - 0.085f32 * t * t }
+        ws.push(w)
+    }
+    brush(mut st, 0u32, pts, ws, 0.38, 12.0)
+    let hx = 0.80f32
+    let hy = -0.84f32
+    let px = 2.4f32 / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let du = std.f32.abs(u - hx)
+            let dv = std.f32.abs(v - hy)
+            let inside = clamp01((0.12f32 - std.f32.max(du, dv)) / px + 0.5f32)
+            let glyph = (du < 0.014f32 && dv < 0.08f32) || (dv < 0.012f32 && du < 0.075f32) || (std.f32.abs(v - hy - 0.055f32) < 0.011f32 && du < 0.05f32) || (std.f32.abs(v - hy + 0.06f32) < 0.011f32 && du < 0.065f32)
+            let val = if glyph { 0.0f32 } else { inside }
+            put(mut st, 2u32, j * st.n + i, val)
+        }
+    }
+    apply_grain(mut st, 9.0)
+    crease(mut st, -1.2, -1.2, 1.2, 1.2, 0.025)
+    crease(mut st, -1.2, 1.2, 1.2, -1.2, 0.025)
+    stamp_image(s, st, "EnsoPad")?
+}
+
+pub fn plinth_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -1.3, -1.3, 1.3, 1.3)
+    brush(mut st, 0u32, [-0.98, 0.02, -0.4, -0.01, 0.3, 0.015, 0.98, -0.01], [0.075, 0.095, 0.09, 0.05], 0.4, 21.0)
+    ring(mut st, 2u32, 0.0, -0.72, 0.19, 0.04)
+    ring(mut st, 2u32, 0.0, -0.72, 0.12, 0.014)
+    disk(mut st, 2u32, 0.0, -0.72, 0.05)
+    apply_grain(mut st, 13.0)
+    crease(mut st, -1.3, -1.3, 1.3, 1.3, 0.025)
+    crease(mut st, -1.3, 1.3, 1.3, -1.3, 0.025)
+    stamp_image(s, st, "FinishPlinth")?
+}

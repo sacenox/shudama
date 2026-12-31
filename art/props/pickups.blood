@@ -1,0 +1,145 @@
+use baku;
+
+pub fn build_gem(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let wax = make_mat(s, FoldSpec { edge_strength: 0.0, ..wax_spec("GemWax") })?
+    let rz: Vec<f32> = []
+    let n = 40u64
+    let pi = 3.14159265f32
+    for k in 0u64..(n + 1u64) {
+        let u = k.to_f32() / n.to_f32()
+        let t = pi * (1.0f32 - (1.0f32 - u) * (1.0f32 - u) * 0.35f32 - 0.65f32 * (1.0f32 - u))
+        let r = 0.2063f32 * std.f32.sin(t) * std.f32.pow(std.f32.sin(0.5f32 * t), 1.3f32)
+        rz.push(if k == 0u64 || k == n { 0.0f32 } else { r })
+        rz.push(0.24f32 * std.f32.cos(t))
+    }
+    let root = lathe_loft(s, "Gem", rz, 48u64, 0.0, 70.0, wax.mat)?
+    finish_piece(s, root, [wax], "prop-gem", false)?
+}
+
+fn plate(s: baku.Scene, name: str, pts: [f32], thick: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let n = pts.len() / 3u64
+    let a = [pts[0], pts[1], pts[2]]
+    let b = [pts[3], pts[4], pts[5]]
+    let c = [pts[6], pts[7], pts[8]]
+    let nrm = v3_norm(v3_cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]))
+    let rings: Vec<f32> = []
+    let offs: [f32] = [-0.5, 0.5]
+    for o in offs {
+        for i in 0u64..n {
+            for k in 0u64..3u64 {
+                rings.push(pts[i * 3u64 + k] + nrm[k] * thick * o)
+            }
+        }
+    }
+    loft(s, name, rings, n, true, 0.0f32, mat)?
+}
+
+fn recenter(o: baku.Obj) needs { baku.Baku } fails { baku.BaError } {
+    let md = o.read_mesh()?
+    let np = md.positions.len() / 3u64
+    let lo = [1e9f32, 1e9f32, 1e9f32]
+    let hi = [-1e9f32, -1e9f32, -1e9f32]
+    for i in 0u64..np {
+        for c in 0u64..3u64 {
+            let v = md.positions[i * 3u64 + c]
+            if v < lo[c] { lo[c] = v }
+            if v > hi[c] { hi[c] = v }
+        }
+    }
+    let xyz: Vec<f32> = []
+    for i in 0u64..np {
+        for c in 0u64..3u64 {
+            xyz.push(md.positions[i * 3u64 + c] - 0.5f32 * (lo[c] + hi[c]))
+        }
+    }
+    let _ = o.update_mesh(xyz, [], [])?
+}
+
+pub fn build_crane(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let white = make_mat(s, FoldSpec { base_col: baku.srgb(0.965, 0.945, 0.905), edge_strength: 0.8, crumple: 0.3, ..paper_spec("CraneWhite") })?
+    let red = make_mat(s, FoldSpec { edge_strength: 0.8, crumple: 0.3, ..vermilion_spec("CraneCrimson") })?
+    let t = 0.008f32
+    let body = s.mesh("Crane", [0.0, 0.13, 0.04, 0.07, 0.0, 0.04, 0.0, -0.13, 0.04, -0.07, 0.0, 0.04, 0.0, 0.0, -0.13], [0u32, 1u32, 2u32, 0u32, 2u32, 3u32, 0u32, 4u32, 1u32, 1u32, 4u32, 2u32, 2u32, 4u32, 3u32, 3u32, 4u32, 0u32])?
+    let _ = body.recalc_normals(false)?
+    let root = body.flat()?.mat(white.mat)?
+    let sides: [f32] = [-1.0, 1.0]
+    let parts: Vec<baku.Obj> = []
+    for sd in sides {
+        let tip = [0.425f32 * sd, -0.07f32, 0.2f32]
+        parts.push(plate(s, "WingFront", [0.0, 0.12, 0.04, 0.0, 0.0, 0.06, tip[0], tip[1], tip[2]], t, white.mat)?)
+        parts.push(plate(s, "WingBack", [0.0, 0.0, 0.06, 0.0, -0.12, 0.04, tip[0], tip[1], tip[2]], t, red.mat)?)
+    }
+    parts.push(plate(s, "Neck", [0.0, 0.06, -0.09, 0.0, 0.13, 0.03, 0.0, 0.31, 0.27], 0.022, white.mat)?)
+    parts.push(plate(s, "Head", [0.0, 0.29, 0.262, 0.0, 0.325, 0.282, 0.0, 0.39, 0.2], 0.016, red.mat)?)
+    parts.push(plate(s, "Tail", [0.0, -0.06, -0.09, 0.0, -0.13, 0.03, 0.0, -0.35, 0.24], 0.022, red.mat)?)
+    let _ = join_all(root, parts)?
+    recenter(root)?
+    finish_piece(s, root, [white, red], "prop-crane", false)?
+}
+
+pub fn build_spring(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let red = make_mat(s, FoldSpec { edge_strength: 0.8, ..vermilion_spec("SpringCrimson") })?
+    let ink = make_mat(s, FoldSpec { edge_strength: 0.55, ..ink_card_spec("SpringInk") })?
+    let root = slab(s, "Spring", -0.2, -0.2, -0.26, 0.2, 0.2, -0.23, ink.mat)?
+    let parts: Vec<baku.Obj> = []
+    let turns = 4.5f32
+    let halves = 9u64
+    let per = 14u64
+    let z0 = -0.205f32
+    let z1 = 0.236f32
+    let rad = 0.15f32
+    for h in 0u64..halves {
+        let path: Vec<f32> = []
+        let ups: Vec<f32> = []
+        let scales: Vec<f32> = []
+        for k in 0u64..(per + 1u64) {
+            let u = (h.to_f32() + k.to_f32() / per.to_f32()) / halves.to_f32()
+            let a = tau() * turns * u
+            path.push(rad * std.f32.cos(a))
+            path.push(rad * std.f32.sin(a))
+            path.push(z0 + (z1 - z0) * u)
+            ups.push(std.f32.cos(a))
+            ups.push(std.f32.sin(a))
+            ups.push(0.0)
+            scales.push(1.0)
+        }
+        let m = if h % 2u64 == 0u64 { ink.mat } else { red.mat }
+        parts.push(sweep(s, "Coil", path, ups, [-0.024, -0.007, 0.024, -0.007, 0.024, 0.007, -0.024, 0.007], scales, 0.0f32, m)?)
+    }
+    let _ = join_all(root, parts)?
+    recenter(root)?
+    finish_piece(s, root, [red, ink], "prop-spring", false)?
+}
+
+fn hexagon(r: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u64..6u64 {
+        let a = tau() * i.to_f32() / 6.0f32
+        out.push(r * std.f32.cos(a))
+        out.push(r * std.f32.sin(a))
+    }
+    out
+}
+
+pub fn build_hourglass(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let wax = make_mat(s, FoldSpec { edge_strength: 0.35, ..wax_spec("HourglassCap") })?
+    let ivory = make_mat(s, FoldSpec { edge_strength: 0.85, crumple: 0.25, ..paper_spec("HourglassIvory") })?
+    let sand = make_mat(s, FoldSpec { edge_strength: 0.6, ..vermilion_spec("HourglassSand") })?
+    let root = prism(s, "Hourglass", hexagon(0.17), 2u32, -0.28, -0.23, wax.mat)?
+    let parts: Vec<baku.Obj> = [
+        prism(s, "CapTop", hexagon(0.17), 2u32, 0.23, 0.28, wax.mat)?,
+        lathe_loft(s, "SandLow", [0.0, -0.23, 0.12, -0.23, 0.135, -0.185, 0.132, -0.14, 0.0, -0.14], 6u64, 0.0, 0.0, sand.mat)?,
+        lathe_loft(s, "BulbLow", [0.0, -0.14, 0.132, -0.14, 0.115, -0.08, 0.06, -0.03, 0.02, 0.0, 0.0, 0.0], 6u64, 0.0, 0.0, ivory.mat)?,
+        lathe_loft(s, "SandHigh", [0.0, 0.0, 0.02, 0.0, 0.05, 0.022, 0.075, 0.045, 0.0, 0.045], 6u64, 0.0, 0.0, sand.mat)?,
+        lathe_loft(s, "BulbHigh", [0.0, 0.045, 0.075, 0.045, 0.115, 0.08, 0.135, 0.14, 0.132, 0.19, 0.12, 0.23, 0.0, 0.23], 6u64, 0.0, 0.0, ivory.mat)?,
+    ]
+    for k in 0u64..3u64 {
+        let a = 0.5235988f32 + tau() * k.to_f32() / 3.0f32
+        let cx = 0.133f32 * std.f32.cos(a)
+        let cy = 0.133f32 * std.f32.sin(a)
+        parts.push(slab(s, "Post", cx - 0.011f32, cy - 0.011f32, -0.23, cx + 0.011f32, cy + 0.011f32, 0.23, ivory.mat)?)
+    }
+    let _ = join_all(root, parts)?
+    recenter(root)?
+    finish_piece(s, root, [wax, ivory, sand], "prop-hourglass", false)?
+}
