@@ -1,0 +1,270 @@
+use baku;
+
+pub struct TrackMats {
+    pub deck: RichMat
+    pub core: RichMat
+    pub base: RichMat
+    pub trim: RichMat
+    pub fold: RichMat
+}
+
+pub fn track_mats(s: baku.Scene, deck_ov: Overlay) -> TrackMats needs { baku.Baku } fails { baku.BaError } {
+    let deck = make_mat(s, FoldSpec {
+        edge_side_only: true,
+        relief: -1.0,
+        relief_darken: 0.55,
+        overlays: [deck_ov.clone()],
+        ..paper_spec("TrackDeck")
+    })?
+    let core = make_mat(s, FoldSpec { edge_strength: 0.65, ..shadow_paper_spec("TrackCore") })?
+    let base = make_mat(s, FoldSpec { edge_strength: 0.7, ..paper_spec("TrackBase") })?
+    let trim = make_mat(s, ink_card_spec("TrackTrim"))?
+    let fold = make_mat(s, paper_spec("TrackFold"))?
+    TrackMats { deck, core, base, trim, fold }
+}
+
+pub fn mats_list(m: TrackMats) -> Vec<RichMat> {
+    [m.deck.clone(), m.core.clone(), m.base.clone(), m.trim.clone(), m.fold.clone()]
+}
+
+fn top_ov(img: baku.Image, w: [f32; 4]) -> Overlay {
+    Overlay { img, au: 0u32, av: 1u32, u0: w[0], v0: w[1], u1: w[2], v1: w[3], extension: "EXTEND", face_axis: 2u32, face_min: 0.5 }
+}
+
+fn face_ov(img: baku.Image, au: u32, av: u32, w: [f32; 4], axis: u32, lo: f32, hi: f32) -> Overlay {
+    Overlay { img, au, av, u0: w[0], v0: w[1], u1: w[2], v1: w[3], extension: "EXTEND", face_axis: axis, face_abs: true, face_min: lo, face_max: hi }
+}
+
+fn folded_paper(s: baku.Scene, name: str, ovs: Vec<Overlay>) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, FoldSpec {
+        edge_side_only: true,
+        relief: -1.0,
+        relief_darken: 0.55,
+        overlays: ovs.clone(),
+        ..paper_spec(name)
+    })?
+}
+
+fn rule(class: u32, au: u32, av: u32, w: [f32; 4], r: [f32; 4]) -> UvRule {
+    UvRule { class, au, av, w, r }
+}
+
+fn junk() -> UvRule {
+    UvRule { class: 6u32, au: 0u32, av: 1u32, w: [-1000.0, -1000.0, 1000.0, 1000.0], r: [0.955, 0.955, 0.99, 0.99] }
+}
+
+pub fn build_straight(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let side = side_stamp(s, "StraightSide", 0.0)?
+    let sw = [-2.0f32, -0.30f32, 2.0f32, 0.01f32]
+    let paper = folded_paper(s, "StraightPaper", [
+        top_ov(deck_stamp(s, "StraightDeck", false)?, [-2.0, -2.0, 2.0, 2.0]),
+        face_ov(side, 1u32, 2u32, sw, 0u32, 0.5, 2.0),
+        face_ov(side, 0u32, 2u32, sw, 1u32, 0.5, 2.0),
+    ])?
+    let root = slab(s, "Straight", -2.0, -2.0, -0.28, 2.0, 2.0, 0.0, paper.mat)?
+    let zw = [-2.0f32, -0.28f32, 2.0f32, 0.0f32]
+    atlas_uv(root, [
+        rule(4u32, 0u32, 1u32, [-2.0, -2.0, 2.0, 2.0], [0.01, 0.27, 0.73, 0.99]),
+        rule(5u32, 0u32, 1u32, [-2.0, -2.0, 2.0, 2.0], [0.75, 0.75, 0.99, 0.99]),
+        rule(0u32, 1u32, 2u32, zw, [0.01, 0.01, 0.73, 0.06]),
+        rule(1u32, 1u32, 2u32, zw, [0.01, 0.075, 0.73, 0.125]),
+        rule(2u32, 0u32, 2u32, zw, [0.01, 0.14, 0.73, 0.19]),
+        rule(3u32, 0u32, 2u32, zw, [0.01, 0.205, 0.73, 0.255]),
+        junk(),
+    ])?
+    finish_piece(s, root, [paper], "track-straight", true)?
+}
+
+pub fn build_ramp(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let side = ramp_side_stamp(s, "RampSide")?
+    let back = back_stamp(s, "RampBack")?
+    let tall = [-2.0f32, -0.30f32, 2.0f32, 2.02f32]
+    let paper = folded_paper(s, "RampPaper", [
+        top_ov(deck_stamp(s, "RampDeck", true)?, [-2.0, -2.0, 2.0, 2.0]),
+        face_ov(side, 1u32, 2u32, tall, 0u32, 0.5, 2.0),
+        face_ov(back, 0u32, 2u32, tall, 1u32, 0.5, 2.0),
+    ])?
+    let root = prism(s, "Ramp", [-2.0, 0.0, 2.0, 2.0, 2.0, -0.28, -2.0, -0.28], 0u32, -2.0, 2.0, paper.mat)?
+    let hw = [-2.0f32, -0.28f32, 2.0f32, 2.0f32]
+    atlas_uv(root, [
+        rule(4u32, 0u32, 1u32, [-2.0, -2.0, 2.0, 2.0], [0.01, 0.36, 0.64, 0.99]),
+        rule(0u32, 1u32, 2u32, hw, [0.66, 0.36, 0.99, 0.548]),
+        rule(1u32, 1u32, 2u32, hw, [0.66, 0.57, 0.99, 0.758]),
+        rule(2u32, 0u32, 2u32, hw, [0.66, 0.78, 0.99, 0.968]),
+        rule(3u32, 0u32, 2u32, [-2.0, -0.28, 2.0, 0.0], [0.01, 0.30, 0.64, 0.344]),
+        rule(5u32, 0u32, 1u32, [-2.0, -2.0, 2.0, 2.0], [0.01, 0.01, 0.28, 0.28]),
+        junk(),
+    ])?
+    finish_piece(s, root, [paper], "track-ramp", true)?
+}
+
+fn arc_pt(r: f32, k: u64, segs: u64) -> [f32; 2] {
+    let a = 1.5707963f32 + 1.5707963f32 * k.to_f32() / segs.to_f32()
+    [2.0f32 + r * std.f32.cos(a), -2.0f32 + r * std.f32.sin(a)]
+}
+
+fn fan_poly(r: f32, segs: u64) -> Vec<f32> {
+    let out: Vec<f32> = [2.0, -2.0]
+    for k in 0u64..(segs + 1u64) {
+        let p = arc_pt(r, k, segs)
+        out.push(p[0])
+        out.push(p[1])
+    }
+    out
+}
+
+fn arc_band(s: baku.Scene, name: str, section: [f32], segs: u64, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let ns = section.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..(segs + 1u64) {
+        for q in 0u64..ns {
+            let p = arc_pt(section[q * 2u64], k, segs)
+            rings.push(p[0])
+            rings.push(p[1])
+            rings.push(section[q * 2u64 + 1u64])
+        }
+    }
+    loft(s, name, rings, ns, true, 0.0f32, mat)?
+}
+
+pub fn build_curve(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let segs = 8u64
+    let side = side_stamp(s, "CurveSide", 0.185)?
+    let paper = folded_paper(s, "CurvePaper", [
+        top_ov(curve_stamp(s, "CurveDeck")?, [-2.0, -2.0, 2.0, 2.0]),
+        face_ov(side, 0u32, 2u32, [-2.0, -0.30, 2.0, 0.195], 2u32, -1.0, 0.5),
+    ])?
+    let root = prism(s, "Curve", fan_poly(4.0, segs), 2u32, -0.28, 0.0, paper.mat)?
+    let curb = arc_band(s, "Curb", [3.85, 0.0, 4.0, 0.0, 4.0, 0.185, 3.93, 0.185], segs, paper.mat)?
+    let _ = join_all(root, [curb])?
+    let sw = [-2.0f32, -0.28f32, 2.0f32, 0.185f32]
+    atlas_uv(root, [
+        UvRule { class: 4u32, au: 0u32, av: 1u32, w: [-2.0, -2.0, 2.0, 2.0], r: [0.72, 0.30, 0.99, 0.57], f_axis: 2u32, f_min: 0.1 },
+        UvRule { class: 5u32, au: 0u32, av: 1u32, w: [-2.0, -2.0, 2.0, 2.0], r: [0.955, 0.90, 0.99, 0.935], f_axis: 2u32, f_min: -0.01 },
+        rule(4u32, 0u32, 1u32, [-2.0, -2.0, 2.0, 2.0], [0.01, 0.30, 0.70, 0.99]),
+        rule(5u32, 0u32, 1u32, [-2.0, -2.0, 2.0, 2.0], [0.72, 0.59, 0.99, 0.86]),
+        rule(0u32, 1u32, 2u32, sw, [0.01, 0.01, 0.70, 0.07]),
+        rule(1u32, 1u32, 2u32, sw, [0.01, 0.08, 0.70, 0.14]),
+        rule(2u32, 0u32, 2u32, sw, [0.01, 0.15, 0.70, 0.21]),
+        rule(3u32, 0u32, 2u32, sw, [0.01, 0.22, 0.70, 0.28]),
+        junk(),
+    ])?
+    finish_piece(s, root, [paper], "track-curve", true)?
+}
+
+pub fn build_rail(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let side = rail_side_stamp(s, "RailSide")?
+    let sw = [-2.0f32, -0.01f32, 2.0f32, 0.46f32]
+    let paper = make_mat(s, FoldSpec {
+        edge_strength: 1.0,
+        relief: -1.0,
+        relief_darken: 0.55,
+        overlays: [
+            top_ov(solid_ink_stamp(s, "RailTop")?, [-1.0, -1.0, 1.0, 1.0]),
+            face_ov(side, 1u32, 2u32, sw, 0u32, 0.3, 2.0),
+            face_ov(side, 0u32, 2u32, sw, 1u32, 0.5, 2.0),
+        ],
+        ..paper_spec("RailPaper")
+    })?
+    let root = prism(s, "Rail", [-0.175, 0.0, 0.175, 0.0, 0.175, 0.28, 0.095, 0.43, 0.095, 0.45, -0.095, 0.45, -0.095, 0.43, -0.175, 0.28], 1u32, -2.0, 2.0, paper.mat)?
+    let hw = [-2.0f32, 0.0f32, 2.0f32, 0.45f32]
+    let ew = [-0.175f32, 0.0f32, 0.175f32, 0.45f32]
+    atlas_uv(root, [
+        rule(0u32, 1u32, 2u32, hw, [0.01, 0.01, 0.99, 0.20]),
+        rule(1u32, 1u32, 2u32, hw, [0.01, 0.22, 0.99, 0.41]),
+        rule(4u32, 1u32, 0u32, [-2.0, -0.095, 2.0, 0.095], [0.01, 0.43, 0.99, 0.48]),
+        rule(5u32, 1u32, 0u32, [-2.0, -0.175, 2.0, 0.175], [0.01, 0.50, 0.99, 0.59]),
+        rule(2u32, 0u32, 2u32, ew, [0.01, 0.61, 0.20, 0.85]),
+        rule(3u32, 0u32, 2u32, ew, [0.22, 0.61, 0.41, 0.85]),
+        junk(),
+    ])?
+    finish_piece(s, root, [paper], "track-rail", true)?
+}
+
+fn circle2(cx: f32, cy: f32, r: f32, n: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u64..n {
+        let a = tau() * i.to_f32() / n.to_f32()
+        out.push(cx + r * std.f32.cos(a))
+        out.push(cy + r * std.f32.sin(a))
+    }
+    out
+}
+
+pub fn build_platform(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let m = track_mats(s, top_ov(platform_stamp(s, "PlatformDeck")?, [-1.5, -1.5, 1.5, 1.5]))?
+    let wheel = make_mat(s, vermilion_spec("PulleyWheel"))?
+    let top = slab(s, "Platform", -1.5, -1.5, -0.08, 1.5, 1.5, 0.0, m.deck.mat)?
+    let parts: Vec<baku.Obj> = [
+        slab(s, "BeamL", -1.25, -1.5, -0.30, -1.05, 1.5, -0.08, m.core.mat)?,
+        slab(s, "BeamR", 1.05, -1.5, -0.30, 1.25, 1.5, -0.08, m.core.mat)?,
+        slab(s, "CrossA", -1.05, -1.35, -0.24, 1.05, -1.15, -0.08, m.base.mat)?,
+        slab(s, "CrossB", -1.05, 1.15, -0.24, 1.05, 1.35, -0.08, m.base.mat)?,
+    ]
+    let ycs: [f32] = [-0.75, 0.75]
+    let xs: [f32] = [-1.0, 1.0]
+    for xs_k in xs {
+        for yc in ycs {
+            let x0 = if xs_k > 0.0f32 { 1.36f32 } else { -1.40f32 }
+            parts.push(prism(s, "Tab", [yc - 0.3f32, -0.08, yc + 0.3f32, -0.08, yc, -0.40], 0u32, x0, x0 + 0.04f32, m.fold.mat)?)
+            let w0 = if xs_k > 0.0f32 { 1.30f32 } else { -1.48f32 }
+            parts.push(prism(s, "Wheel", circle2(yc, -0.40, 0.09, 12u64), 0u32, w0, w0 + 0.18f32, wheel.mat)?)
+            let h0 = if xs_k > 0.0f32 { 1.25f32 } else { -1.50f32 }
+            parts.push(prism(s, "Hub", circle2(yc, -0.40, 0.035, 8u64), 0u32, h0, h0 + 0.25f32, m.trim.mat)?)
+        }
+    }
+    let root = join_all(top, parts)?
+    let all = mats_list(m)
+    all.push(wheel)
+    finish_piece(s, root, all, "track-platform", false)?
+}
+
+pub fn loop_radius() -> f32 { 2.4f32 * 6.0f32 / 3.14159265f32 }
+
+fn loop_band(s: baku.Scene, name: str, section: [f32], mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let rr = loop_radius()
+    let ns = section.len() / 2u64
+    let thetas: [f32] = [0.0, 0.26179939, 0.52359878]
+    let rings: Vec<f32> = []
+    for th in thetas {
+        for q in 0u64..ns {
+            let off = section[q * 2u64 + 1u64]
+            rings.push(section[q * 2u64])
+            rings.push((rr + off) * std.f32.sin(th))
+            rings.push(rr - (rr + off) * std.f32.cos(th))
+        }
+    }
+    loft(s, name, rings, ns, true, 0.0f32, mat)?
+}
+
+pub fn build_loop_seg(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let rr = loop_radius()
+    let len = rr * 0.5f32
+    let mid = rr * std.f32.sin(0.26179939f32)
+    let side = loop_side_stamp(s, "LoopSide", rr)?
+    let paper = folded_paper(s, "LoopPaper", [
+        top_ov(loop_stamp(s, "LoopDeck", len, mid)?, [-1.6, -0.1, 1.6, 3.1]),
+        face_ov(side, 1u32, 2u32, [-0.1, -0.35, 2.6, 0.85], 0u32, 0.5, 2.0),
+    ])?
+    let root = loop_band(s, "LoopSeg", [-1.6, 0.0, 1.6, 0.0, 1.6, 0.28, -1.6, 0.28], paper.mat)?
+    let lip_r = loop_band(s, "LipR", [1.47, 0.0, 1.6, 0.0, 1.6, -0.16, 1.52, -0.16], paper.mat)?
+    let lip_l = loop_band(s, "LipL", [-1.47, 0.0, -1.52, -0.16, -1.6, -0.16, -1.6, 0.0], paper.mat)?
+    let _ = join_all(root, [lip_r, lip_l])?
+    let yz = [-0.1f32, -0.3f32, 2.6f32, 0.8f32]
+    atlas_uv(root, [
+        UvRule { class: 4u32, au: 0u32, av: 1u32, w: [1.4, -0.1, 1.6, 2.6], r: [0.72, 0.30, 0.78, 0.99], f_axis: 0u32, f_min: 1.4 },
+        UvRule { class: 4u32, au: 0u32, av: 1u32, w: [-1.6, -0.1, -1.4, 2.6], r: [0.80, 0.30, 0.86, 0.99], f_axis: 0u32, f_max: -1.4 },
+        UvRule { class: 5u32, au: 0u32, av: 1u32, w: [-1.6, -0.1, 1.6, 2.6], r: [0.955, 0.90, 0.99, 0.935], f_axis: 0u32, f_min: 1.4 },
+        UvRule { class: 5u32, au: 0u32, av: 1u32, w: [-1.6, -0.1, 1.6, 2.6], r: [0.955, 0.85, 0.99, 0.885], f_axis: 0u32, f_max: -1.4 },
+        rule(4u32, 0u32, 1u32, [-1.6, -0.1, 1.6, 2.6], [0.01, 0.40, 0.70, 0.982]),
+        rule(5u32, 0u32, 1u32, [-1.6, -0.1, 1.6, 2.6], [0.01, 0.01, 0.40, 0.34]),
+        UvRule { class: 0u32, au: 1u32, av: 2u32, w: yz, r: [0.42, 0.01, 0.70, 0.12], f_axis: 0u32, f_min: 0.0 },
+        UvRule { class: 0u32, au: 1u32, av: 2u32, w: yz, r: [0.42, 0.13, 0.70, 0.24], f_axis: 0u32, f_max: 0.0 },
+        UvRule { class: 1u32, au: 1u32, av: 2u32, w: yz, r: [0.42, 0.25, 0.70, 0.36], f_axis: 0u32, f_max: 0.0 },
+        UvRule { class: 1u32, au: 1u32, av: 2u32, w: yz, r: [0.72, 0.01, 0.99, 0.12], f_axis: 0u32, f_min: 0.0 },
+        rule(3u32, 0u32, 2u32, [-1.6, -0.3, 1.6, 0.05], [0.72, 0.13, 0.99, 0.20]),
+        rule(2u32, 0u32, 2u32, [-1.6, 0.3, 1.6, 0.8], [0.72, 0.21, 0.99, 0.28]),
+        junk(),
+    ])?
+    finish_piece(s, root, [paper], "track-loop-seg", true)?
+}

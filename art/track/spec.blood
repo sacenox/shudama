@@ -1,0 +1,75 @@
+use baku;
+
+pub fn build_piece(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    if piece == "track-straight" {
+        build_straight(s)?
+    } else if piece == "track-ramp" {
+        build_ramp(s)?
+    } else if piece == "track-curve" {
+        build_curve(s)?
+    } else if piece == "track-rail" {
+        build_rail(s)?
+    } else if piece == "track-platform" {
+        build_platform(s)?
+    } else if piece == "track-loop-seg" {
+        build_loop_seg(s)?
+    } else {
+        let _ = s.object("UNKNOWN_PIECE_${piece}")?
+    }
+}
+
+pub fn expect_for(piece: str) -> Expect {
+    let rr = loop_radius()
+    if piece == "track-straight" {
+        Expect { min: [-2.0, -0.28, -2.0], max: [2.0, 0.0, 2.0], tol: 0.002 }
+    } else if piece == "track-ramp" {
+        Expect { min: [-2.0, -0.28, -2.0], max: [2.0, 2.0, 2.0], tol: 0.002 }
+    } else if piece == "track-curve" {
+        Expect { min: [-2.0, -0.28, -2.0], max: [2.0, 0.185, 2.0], tol: 0.002 }
+    } else if piece == "track-rail" {
+        Expect { min: [-0.175, 0.0, -2.0], max: [0.175, 0.45, 2.0], tol: 0.002 }
+    } else if piece == "track-platform" {
+        Expect { min: [-1.5, -0.49, -1.5], max: [1.5, 0.0, 1.5], tol: 0.002 }
+    } else {
+        let zmax = rr - (rr - 0.16f32) * std.f32.cos(0.52359878f32)
+        Expect { min: [-1.6, -0.28, -(rr + 0.28f32) * 0.5f32], max: [1.6, zmax, 0.0], tol: 0.002 }
+    }
+}
+
+fn place(s: baku.Scene, glb: bool, piece: str, x: f32, y: f32, z: f32, rx: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let path = if glb { "web/models/${piece}.glb" } else { "build/art/${piece}.blend" }
+    import_piece(s, path, x, y, z, rx, rz)?
+}
+
+fn mini_course(s: baku.Scene, glb: bool) needs { baku.Baku } fails { baku.BaError } {
+    let rr = loop_radius()
+    let pi = 3.14159265f32
+    for k in 0u64..12u64 {
+        let b = pi / 6.0f32 * k.to_f32()
+        place(s, glb, "track-loop-seg", 0.0, -2.0f32 - rr * std.f32.sin(b), rr - rr * std.f32.cos(b), b, pi)?
+    }
+    place(s, glb, "track-straight", 0.0, 0.0, 0.0, 0.0, 0.0)?
+    place(s, glb, "track-straight", 0.0, 4.0, 0.0, 0.0, 0.0)?
+    place(s, glb, "track-rail", -1.825, 0.0, 0.0, 0.0, 0.0)?
+    place(s, glb, "track-rail", 1.825, 4.0, 0.0, 0.0, 0.0)?
+    place(s, glb, "track-ramp", 0.0, 8.0, 0.0, 0.0, 0.0)?
+    place(s, glb, "track-straight", 0.0, 12.0, 2.0, 0.0, 0.0)?
+    place(s, glb, "track-rail", -1.825, 12.0, 2.0, 0.0, 0.0)?
+    place(s, glb, "track-curve", 0.0, 16.0, 2.0, 0.0, 0.0)?
+    place(s, glb, "track-straight", 4.0, 16.0, 2.0, 0.0, 0.5f32 * pi)?
+    place(s, glb, "track-platform", 7.8, 16.0, 2.0, 0.0, 0.0)?
+    studio(s, -2.6, 400.0, 0.0)?
+    let _ = s.shot(baku.Shot { frame: 0u32, name: "CourseWide", camera: baku.camera(32.0).at(17.0, -15.5, 12.5).look_at(1.8, 3.0, 1.6) })?
+    let _ = s.shot(baku.Shot { frame: 1u32, name: "JointClose", camera: baku.camera(35.0).at(3.4, -0.6, 2.2).look_at(-0.2, 2.6, -0.1) })?
+    let _ = s.shot(baku.Shot { frame: 2u32, name: "CurveClose", camera: baku.camera(35.0).at(-6.5, 6.5, 6.8).look_at(1.5, 13.5, 1.6) })?
+}
+
+pub fn render_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    mini_course(s, false)?
+    let _ = s.contact_sheet(film(1600u32, 900u32, 128u32), "build/track-cycles-hero.png", baku.ContactSheet { frames: [0u32, 2u32], columns: 1 })?
+}
+
+pub fn render_game(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    mini_course(s, true)?
+    let _ = s.contact_sheet(film(1600u32, 900u32, 64u32), "build/track-game-glb.png", baku.ContactSheet { frames: [0u32, 1u32, 2u32], columns: 1 })?
+}

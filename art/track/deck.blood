@@ -1,0 +1,141 @@
+use baku;
+
+fn wob(v: f32, period: f32, k: f32, ph: f32) -> f32 {
+    std.f32.sin(tau() * k * v / period + ph)
+}
+
+fn half_wob(v: f32, len: f32, k: f32) -> f32 {
+    std.f32.sin(3.14159265f32 * k * v / len)
+}
+
+fn dry_lane(lat: f32, v: f32, side: f32, lanes: f32, dry: f32) -> f32 {
+    let lane = std.f32.floor((lat + 1.0f32) * 0.5f32 * lanes)
+    let edge = std.f32.abs(lat)
+    let thresh = 0.15f32 + 0.75f32 * hash2(lane, side + 7.0f32) + 0.6f32 * (0.85f32 - edge)
+    let fray = 0.5f32 + 0.5f32 * std.f32.sin(v * 1.5707963f32 + lane * 2.3f32 + side)
+    if edge > 0.62f32 && dry * 0.5f32 + 0.5f32 > thresh + 0.25f32 * fray { 0.0f32 } else { 1.0f32 }
+}
+
+pub fn deck_stamp(s: baku.Scene, name: str, ramp: bool) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -2.0, -2.0, 2.0, 2.0)
+    let px = 4.0f32 / st.n.to_f32()
+    let sides: [f32] = [-1.0, 1.0]
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let ink = clamp01((std.f32.abs(u) - 1.94f32) / px + 0.5f32)
+            for side in sides {
+                let c = 1.70f32 + 0.022f32 * wob(v, 4.0, 1.0, 1.3f32 * side) + 0.012f32 * wob(v, 4.0, 3.0, 0.7f32 + side)
+                let half = 0.14f32 + 0.02f32 * wob(v, 4.0, 2.0, 2.1f32 * side)
+                let d = side * u - c
+                let cov = clamp01((half - std.f32.abs(d)) / px + 0.5f32)
+                if cov > 0.0f32 {
+                    let lane = std.f32.floor((d / half + 1.0f32) * 7.0f32)
+                    let dry = wob(v, 4.0, 2.0 + hash1(lane + side) * 3.0f32, hash2(lane, side) * 6.28f32)
+                    ink = std.f32.max(ink, cov * dry_lane(d / half, v, side, 14.0, dry))
+                }
+            }
+            st.r[j * st.n + i] = ink
+        }
+    }
+    crease(mut st, -2.0, -2.0, 2.0, 2.0, 0.035)
+    crease(mut st, -2.0, 2.0, 2.0, -2.0, 0.035)
+    crease(mut st, -2.0, -2.0, 2.0, -2.0, 0.035)
+    crease(mut st, -2.0, 2.0, 2.0, 2.0, 0.035)
+    crease(mut st, 1.93, -2.0, 1.93, 2.0, 0.02)
+    crease(mut st, -1.93, -2.0, -1.93, 2.0, 0.02)
+    if ramp {
+        crease(mut st, -2.0, -1.88, 2.0, -1.88, 0.03)
+        crease(mut st, -2.0, 1.88, 2.0, 1.88, 0.03)
+    }
+    stamp_image(s, st, name)?
+}
+
+pub fn curve_stamp(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -2.0, -2.0, 2.0, 2.0)
+    let px = 4.0f32 / st.n.to_f32()
+    let cx = 2.0f32
+    let cy = -2.0f32
+    let pi = 3.14159265f32
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let r = std.f32.sqrt((u - cx) * (u - cx) + (v - cy) * (v - cy))
+            let a = std.f32.atan2(v - cy, u - cx)
+            let t = (a - 0.5f32 * pi) / (0.5f32 * pi)
+            let ink = std.f32.max(clamp01((0.06f32 - r) / px + 0.5f32), clamp01((r - 3.84f32) / px + 0.5f32))
+            let ln = 4.0f32
+            let c = 3.70f32 + 0.018f32 * half_wob(t * ln, ln, 3.0)
+            let half = 0.14f32 + 0.018f32 * half_wob(t * ln, ln, 2.0)
+            let d = r - c
+            let cov = clamp01((half - std.f32.abs(d)) / px + 0.5f32)
+            if cov > 0.0f32 {
+                let lane = std.f32.floor((d / half + 1.0f32) * 7.0f32)
+                let dry = half_wob(t * ln, ln, 2.0 + std.f32.floor(hash1(lane) * 3.0f32))
+                ink = std.f32.max(ink, cov * dry_lane(d / half, t, 1.0, 14.0, dry))
+            }
+            let ci = 0.30f32
+            let hi = 0.12f32
+            let di = r - ci
+            ink = std.f32.max(ink, clamp01((hi - std.f32.abs(di)) / px + 0.5f32))
+            st.r[j * st.n + i] = ink
+        }
+    }
+    for k in 0u64..9u64 {
+        let a = 0.5f32 * pi + 0.5f32 * pi * k.to_f32() / 8.0f32
+        crease(mut st, cx, cy, cx + 4.0f32 * std.f32.cos(a), cy + 4.0f32 * std.f32.sin(a), 0.03)
+    }
+    stamp_image(s, st, name)?
+}
+
+pub fn loop_stamp(s: baku.Scene, name: str, len: f32, mid: f32) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -1.6, -0.1, 1.6, 3.1)
+    let px = 3.2f32 / st.n.to_f32()
+    let sides: [f32] = [-1.0, 1.0]
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let au = std.f32.abs(u)
+            let ink = clamp01((au - 1.42f32) / px + 0.5f32)
+            for side in sides {
+                let c = 1.20f32 + 0.02f32 * half_wob(v, len, 2.0) * side
+                let half = 0.12f32 + 0.015f32 * half_wob(v, len, 3.0)
+                let d = side * u - c
+                let cov = clamp01((half - std.f32.abs(d)) / px + 0.5f32)
+                if cov > 0.0f32 {
+                    let lane = std.f32.floor((d / half + 1.0f32) * 6.0f32)
+                    let dry = half_wob(v, len, 2.0 + std.f32.floor(hash1(lane + side) * 3.0f32))
+                    ink = std.f32.max(ink, cov * dry_lane(d / half, v, side, 12.0, dry))
+                }
+            }
+            st.r[j * st.n + i] = ink
+        }
+    }
+    crease(mut st, -1.6, 0.0, 1.6, 0.0, 0.035)
+    crease(mut st, -1.6, mid, 1.6, mid, 0.035)
+    crease(mut st, -1.6, len, 1.6, len, 0.035)
+    stamp_image(s, st, name)?
+}
+
+pub fn platform_stamp(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -1.5, -1.5, 1.5, 1.5)
+    let px = 3.0f32 / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let m = std.f32.max(std.f32.abs(u), std.f32.abs(v))
+            st.r[j * st.n + i] = clamp01((m - 1.45f32) / px + 0.5f32)
+        }
+    }
+    brush(mut st, 0u32, [-1.20, -1.62, -1.22, -0.4, -1.19, 0.6, -1.21, 1.62], [0.10, 0.11, 0.10, 0.09], 0.25, 3.0)
+    brush(mut st, 0u32, [1.21, 1.62, 1.19, 0.5, 1.22, -0.5, 1.20, -1.62], [0.10, 0.11, 0.10, 0.09], 0.25, 9.0)
+    let ys: [f32] = [-0.9, -0.3, 0.3, 0.9]
+    for y in ys {
+        crease(mut st, -1.5, y, 1.5, y, 0.03)
+    }
+    stamp_image(s, st, name)?
+}

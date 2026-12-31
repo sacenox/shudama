@@ -1,0 +1,138 @@
+use baku;
+
+fn lam_core(z: f32, top: f32, px: f32) -> f32 {
+    let inside = clamp01((z + 0.215f32) / px + 0.5f32) * clamp01((top - 0.085f32 - z) / px + 0.5f32)
+    0.35f32 * inside
+}
+
+pub fn side_stamp(s: baku.Scene, name: str, ztop: f32) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -2.0, -0.30, 2.0, ztop + 0.01f32)
+    let pv = (st.v1 - st.v0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * pv
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * 4.0f32 / st.n.to_f32()
+            let edge = -0.075f32 + 0.006f32 * wob(u, 4.0, 3.0, 0.4) + 0.004f32 * wob(u, 4.0, 7.0, 1.1)
+            let band = clamp01((v - edge) / pv + 0.5f32) * clamp01((0.0f32 - v) / pv + 0.5f32)
+            let foot = clamp01((-0.262f32 - v) / pv + 0.5f32)
+            let cap = if ztop > 0.1f32 { clamp01((v - 0.165f32) / pv + 0.5f32) } else { 0.0f32 }
+            let k = j * st.n + i
+            st.r[k] = std.f32.max(std.f32.max(band, foot), cap)
+            st.g[k] = lam_core(v, 0.0, pv)
+        }
+    }
+    crease(mut st, -2.1, -0.22, 2.1, -0.22, 0.012)
+    crease(mut st, -2.1, -0.06, 2.1, -0.06, 0.008)
+    if ztop > 0.1f32 {
+        crease(mut st, -2.1, 0.0, 2.1, 0.0, 0.012)
+    }
+    stamp_image(s, st, name)?
+}
+
+fn in_tri(px: f32, py: f32, t: [f32]) -> bool {
+    let d1 = (t[2] - t[0]) * (py - t[1]) - (t[3] - t[1]) * (px - t[0])
+    let d2 = (t[4] - t[2]) * (py - t[3]) - (t[5] - t[3]) * (px - t[2])
+    let d3 = (t[0] - t[4]) * (py - t[5]) - (t[1] - t[5]) * (px - t[4])
+    (d1 >= 0.0f32 && d2 >= 0.0f32 && d3 >= 0.0f32) || (d1 <= 0.0f32 && d2 <= 0.0f32 && d3 <= 0.0f32)
+}
+
+pub fn ramp_side_stamp(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -2.0, -0.30, 2.0, 2.02)
+    let pu = 4.0f32 / st.n.to_f32()
+    let pv = (st.v1 - st.v0) / st.n.to_f32()
+    let tri: [f32] = [-1.62, -0.2, 1.84, 1.55, 1.84, -0.2]
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * pv
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * pu
+            let zt = 0.5f32 * (u + 2.0f32)
+            let band = clamp01((v - (zt - 0.075f32)) / pv + 0.5f32) * clamp01((zt - v) / pv + 0.5f32)
+            let foot = clamp01((-0.262f32 - v) / pv + 0.5f32)
+            let k = j * st.n + i
+            st.r[k] = std.f32.max(band, foot)
+            st.g[k] = if in_tri(u, v, tri) { 0.0f32 } else { lam_core(v, zt, pv) }
+        }
+    }
+    line(mut st, 0u32, tri[0], tri[1], tri[2], tri[3], 0.014)
+    line(mut st, 0u32, tri[2], tri[3], tri[4], tri[5], 0.014)
+    line(mut st, 0u32, tri[4], tri[5], tri[0], tri[1], 0.014)
+    crease(mut st, tri[0], tri[1], tri[2], tri[3], 0.03)
+    crease(mut st, tri[2], tri[3], tri[4], tri[5], 0.03)
+    crease(mut st, tri[4], tri[5], tri[0], tri[1], 0.03)
+    crease(mut st, 0.11, 0.84, 1.84, -0.2, 0.02)
+    crease(mut st, -2.1, -0.22, 2.1, -0.22, 0.012)
+    stamp_image(s, st, name)?
+}
+
+pub fn back_stamp(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -2.0, -0.30, 2.0, 2.02)
+    let pv = (st.v1 - st.v0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * pv
+        for i in 0u64..st.n {
+            let k = j * st.n + i
+            let band = clamp01((v - 1.925f32) / pv + 0.5f32)
+            let foot = clamp01((-0.262f32 - v) / pv + 0.5f32)
+            let low = clamp01((v + 0.075f32) / pv + 0.5f32) * clamp01((0.0f32 - v) / pv + 0.5f32)
+            st.r[k] = std.f32.max(std.f32.max(band, foot), low)
+            st.g[k] = lam_core(v, 2.0, pv)
+        }
+    }
+    let xs: [f32] = [-1.0, 0.0, 1.0]
+    for x in xs {
+        crease(mut st, x, -0.22, x, 1.91, 0.025)
+    }
+    crease(mut st, -2.1, -0.22, 2.1, -0.22, 0.012)
+    stamp_image(s, st, name)?
+}
+
+pub fn loop_side_stamp(s: baku.Scene, name: str, rr: f32) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -0.1, -0.35, 2.6, 0.85)
+    let pu = (st.u1 - st.u0) / st.n.to_f32()
+    let pv = (st.v1 - st.v0) / st.n.to_f32()
+    let px = std.f32.max(pu, pv)
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * pv
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * pu
+            let off = std.f32.sqrt(u * u + (v - rr) * (v - rr)) - rr
+            let k = j * st.n + i
+            let ink = clamp01((0.075f32 - off) / px + 0.5f32)
+            let foot = clamp01((off - 0.262f32) / px + 0.5f32)
+            st.r[k] = std.f32.max(ink, foot)
+            let core = clamp01((off - 0.085f32) / px + 0.5f32) * clamp01((0.215f32 - off) / px + 0.5f32)
+            let cr = std.f32.max(0.0f32, 1.0f32 - std.f32.abs(off - 0.22f32) / 0.012f32)
+            st.g[k] = std.f32.max(0.35f32 * core, cr * cr)
+        }
+    }
+    stamp_image(s, st, name)?
+}
+
+pub fn rail_side_stamp(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -2.0, -0.01, 2.0, 0.46)
+    let pv = (st.v1 - st.v0) / st.n.to_f32()
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * pv
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * 4.0f32 / st.n.to_f32()
+            let cap_edge = 0.418f32 + 0.004f32 * wob(u, 4.0, 5.0, 0.3)
+            let cap = clamp01((v - cap_edge) / pv + 0.5f32)
+            let foot = clamp01((0.024f32 - v) / pv + 0.5f32)
+            st.r[j * st.n + i] = std.f32.max(cap, foot)
+        }
+    }
+    crease(mut st, -2.1, 0.28, 2.1, 0.28, 0.012)
+    let xs: [f32] = [-2.0, -1.0, 0.0, 1.0, 2.0]
+    for x in xs {
+        crease(mut st, x, 0.02, x, 0.42, 0.018)
+    }
+    stamp_image(s, st, name)?
+}
+
+pub fn solid_ink_stamp(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(8u64, -1.0, -1.0, 1.0, 1.0)
+    for k in 0u64..64u64 {
+        st.r[k] = 1.0f32
+    }
+    stamp_image(s, st, name)?
+}
