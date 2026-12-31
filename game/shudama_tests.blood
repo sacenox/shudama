@@ -687,3 +687,26 @@ test "course 01 ramp line and course 02 07 08 gap gems are all reachable" {
         assert(sim.course.gems[9].collected)
     }
 }
+
+test "mute toggle emits CMD_AUDIO_MUTE and silences loops" {
+    let s = make_test_state()
+    let cmd = [0u32; 16384]
+    let data = [0.0f32; 65536]
+    let idx = [0u32; 16384]
+    let w0 = s.step(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(count_cmd_op(cmd, w0, gota.render.CMD_AUDIO_MUTE) == 1)
+    assert(!s.audio.muted)
+    assert(!s.loops.muted)
+
+    s.input.on_scancode(gota.input.KEY_M, true)
+    let w1 = s.step(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(count_cmd_op(cmd, w1, gota.render.CMD_AUDIO_MUTE) == 1)
+    assert(s.audio.muted)
+    assert(s.loops.muted)
+
+    s.input.on_scancode(gota.input.KEY_M, false)
+    s.input.on_scancode(gota.input.KEY_M, true)
+    let _ = s.step(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(!s.audio.muted)
+    assert(!s.loops.muted)
+}
