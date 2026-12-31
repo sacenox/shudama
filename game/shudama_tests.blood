@@ -9,7 +9,6 @@ priv fn make_test_state() -> State {
         sim: shudama.sim.SimWorld.new()
         cam: gota.camera.EMPTY_CHASE_ORBIT_CAMERA
         input: gota.input.InputState.new()
-        ribbon: gota.vfx.RibbonTrail.new(0.06)
         particles: gota.vfx.ParticlePool.new()
         decals: gota.vfx.DecalPool.new()
         audio: gota.audio.SoundQueue.new()
@@ -20,8 +19,10 @@ priv fn make_test_state() -> State {
         uploaded: 0
         decal_accum: 0.0
         drag_orbit: false
+        drag_moved: false
         last_ptr_x: 0.0
         last_ptr_y: 0.0
+        finish_hover: -1
         frozen_shot: false
     }
     s.init()
@@ -282,17 +283,160 @@ test "pb ghost records promotes interpolates and tracks delta" {
     assert(sim.pb_delta_sec > 0.0)
 }
 
-test "wants pointer lock only during live course play" {
+test "wants pointer lock only during live course play and oob" {
     let s = make_test_state()
     assert(wants_pointer_lock(s) == 0)
     s.start_course(0)
     assert(wants_pointer_lock(s) == 1)
     s.sim.set_mode(.Playing)
     assert(wants_pointer_lock(s) == 1)
+    s.sim.set_mode(.OutOfBounds)
+    assert(wants_pointer_lock(s) == 1)
     s.sim.set_mode(.Finish)
     assert(wants_pointer_lock(s) == 0)
     s.open_desk()
     assert(wants_pointer_lock(s) == 0)
+}
+
+test "flipped gravity triggers 3d aabb out of bounds" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(2, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    let g1 = sim.course.gravities[1]
+    sim.gravity.set_up(g1.target_up, 0.0, false)
+    sim.body.gravity_up = sim.gravity.up
+    sim.body.pos = gota.math.vec3(0.0, sim.oob_bounds.max.y + 1.0, -16.0)
+    sim.body.prev_pos = sim.body.pos
+    let ev = sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    assert(ev.went_oob)
+    assert(sim.mode() is .OutOfBounds)
+
+    sim.reset_run(false)
+    sim.body.pos = gota.math.vec3(sim.oob_bounds.max.x + 1.0, 2.0, 0.0)
+    sim.body.prev_pos = sim.body.pos
+    let ev2 = sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    assert(ev2.went_oob)
+    assert(sim.mode() is .OutOfBounds)
+}
+
+test "pb ghost stays monotonic during hourglass time pause" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(1, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    let hg_pos = sim.course.hourglasses[0].pos
+    sim.body.pos = hg_pos
+    sim.body.prev_pos = hg_pos
+    let ev_hg = sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    assert(ev_hg.picked_hourglass)
+    let run_before = sim.run_time
+    let play_before = sim.play_time
+    let count_before = sim.rec_ghost.count
+    for _ in 0u32..120u32 {
+        let _ = sim.step_tick(fwd, fwd, false, false, gota.physics.FIXED_DT)
+    }
+    assert(approx(sim.run_time, run_before, 0.02))
+    assert(sim.play_time > play_before + 0.9)
+    assert(sim.rec_ghost.count > count_before + 15)
+}
+
+test "coyote window allows mid-air jump after leaving deck" {
+    let s = make_test_state()
+    s.sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    for _ in 0u32..90u32 {
+        s.input.step_timers(gota.physics.FIXED_DT, s.sim.body.grounded)
+        let _ = s.sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    }
+    assert(s.sim.body.grounded)
+    s.sim.body.pos = gota.math.vec3(10.0, 0.50, 0.0)
+    s.sim.body.prev_pos = s.sim.body.pos
+    s.sim.body.vel = gota.math.vec3(0.0, -0.5, 0.0)
+    for _ in 0u32..4u32 {
+        s.input.step_timers(gota.physics.FIXED_DT, s.sim.body.grounded)
+        let _ = s.sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    }
+    assert(!s.sim.body.grounded)
+    s.input.on_scancode(gota.input.KEY_SPACE, true)
+    s.input.step_timers(gota.physics.FIXED_DT, s.sim.body.grounded)
+    let want_jump = s.input.consume_jump()
+    assert(want_jump)
+    let ev = s.sim.step_tick(gota.math.ZERO, fwd, want_jump, false, gota.physics.FIXED_DT)
+    assert(ev.jumped)
+    assert(s.sim.body.vel.y > 6.0)
+
+    s.input.on_scancode(gota.input.KEY_SPACE, false)
+    for _ in 0u32..24u32 {
+        s.input.step_timers(gota.physics.FIXED_DT, false)
+    }
+    s.input.on_scancode(gota.input.KEY_SPACE, true)
+    s.input.step_timers(gota.physics.FIXED_DT, false)
+    assert(!s.input.consume_jump())
+}
+
+test "ffi inputs reject nan and inf without poisoning state" {
+    let s = make_test_state()
+    s.start_course(0)
+    s.sim.set_mode(.Playing)
+    let nan_val: f32 = 0.0 / 0.0
+    let inf_val: f32 = 1.0 / 0.0
+    input_look(mut s, nan_val, inf_val)
+    input_gamepad(mut s, nan_val, inf_val, nan_val, inf_val, nan_val, inf_val, 0, 1)
+    input_pointer(mut s, 0, nan_val, inf_val, 0, nan_val)
+    ghost_push(mut s, nan_val, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    ghost_set_time(mut s, 9999999)
+    let cmd = [0u32; 16384]
+    let data = [0.0f32; 65536]
+    let idx = [0u32; 16384]
+    let written = s.step(nan_val, 1280, 720, mut cmd, mut data, mut idx)
+    assert(written > 10)
+    assert(is_finite_f32(s.sim.body.pos.x))
+    assert(is_finite_f32(s.sim.body.pos.y))
+    assert(is_finite_f32(s.sim.body.pos.z))
+    assert(is_finite_f32(s.cam.yaw))
+    assert(is_finite_f32(s.cam.pitch))
+    assert(s.sim.pb_ghost.count == 0)
+    assert(s.sim.pb_ghost.time_ms == 0)
+}
+
+test "set record rejects invalid medal and zero-time corruption" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.set_record(0, 15000, 99)
+    assert(sim.records[0].medal == shudama.sim.MEDAL_NONE)
+    sim.set_record(0, 0, shudama.sim.MEDAL_GOLD)
+    assert(sim.records[0].medal == shudama.sim.MEDAL_NONE)
+    sim.set_record(0, 9999999, shudama.sim.MEDAL_GOLD)
+    assert(sim.records[0].medal == shudama.sim.MEDAL_NONE)
+    sim.set_record(99, 15000, shudama.sim.MEDAL_GOLD)
+    assert(sim.records[0].medal == shudama.sim.MEDAL_NONE)
+    sim.set_record(0, 16500, shudama.sim.MEDAL_GOLD)
+    assert(sim.records[0].best_ms == 16500)
+    assert(sim.records[0].medal == shudama.sim.MEDAL_GOLD)
+}
+
+test "finish gate stays locked until all gems are collected" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    sim.gems_collected = sim.course.gem_count - 1
+    sim.body.pos = sim.course.finish_pos.add(gota.math.vec3(0.0, 0.4, 0.0))
+    sim.body.prev_pos = sim.body.pos
+    let ev = sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    assert(!ev.finished)
+    assert(sim.mode() is .Playing)
+}
+
+test "shock absorber blocks bumper knockback" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    sim.shield_timer = 4.0
+    let b0 = sim.course.bumpers[0]
+    sim.body.pos = gota.math.vec3(b0.pos.x, b0.pos.y + 0.25, b0.pos.z + 0.35)
+    sim.body.prev_pos = sim.body.pos
+    sim.body.vel = gota.math.vec3(0.0, 0.0, -3.0)
+    let ev = sim.step_tick(gota.math.ZERO, fwd, false, false, gota.physics.FIXED_DT)
+    assert(!ev.hit_bumper)
+    assert(sim.body.vel.len() < 6.0)
 }
 
 test "all five shot presets emit valid commands including 3d ui overlays" {

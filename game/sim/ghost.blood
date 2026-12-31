@@ -1,6 +1,6 @@
 namespace shudama.sim
 
-pub const GHOST_MAX_SAMPLES: u64 = 1800
+pub const GHOST_MAX_SAMPLES: u64 = 3600
 pub const GHOST_SAMPLE_DT: f32 = 0.05
 pub const GHOST_TICK_STRIDE: u32 = 6
 
@@ -18,14 +18,14 @@ pub const EMPTY_GHOST_SAMPLE: GhostSample = GhostSample {
 
 @repr(C)
 pub struct GhostTrack {
-    pub samples: [GhostSample; 1800]
+    pub samples: [GhostSample; 3600]
     pub count: u32
     pub time_ms: u32
 }
 
 pub fn GhostTrack.empty() -> GhostTrack {
     GhostTrack {
-        samples: [EMPTY_GHOST_SAMPLE; 1800]
+        samples: [EMPTY_GHOST_SAMPLE; 3600]
         count: 0
         time_ms: 0
     }

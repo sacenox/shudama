@@ -3,6 +3,7 @@ import { bootGame } from './shell.js';
 const STORAGE_KEY = 'shudama_records_v2';
 const GHOST_PREFIX = 'shudama_ghost_v2_';
 const COURSE_COUNT = 8;
+const MAX_GHOST_FLOATS = 3600 * 7;
 
 const AUDIO_CUES = [
   null,
@@ -51,19 +52,19 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
     float gvDenom = undv * (1.0 - k) + k;
     vec3 f0 = mix(vec3(0.045), albedo, metallic);
     vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
-    vec3 lit = shadeGgx(uiKey, vec3(2.45, 2.24, 1.92), N, uiV, diffBase, f0, a2, k, gvDenom);
-    lit += shadeGgx(uiFill, vec3(0.72, 0.78, 0.88), N, uiV, diffBase, f0, a2, k, gvDenom);
+    vec3 lit = shadeGgx(uiKey, vec3(2.35, 2.15, 1.85), N, uiV, diffBase, f0, a2, k, gvDenom);
+    lit += shadeGgx(uiFill, vec3(0.68, 0.74, 0.84), N, uiV, diffBase, f0, a2, k, gvDenom);
     vec3 H = normalize(uiKey + uiV);
     float ndh = max(dot(N, H), 0.0);
-    float specBoost = pow(ndh, mix(140.0, 32.0, r)) * (0.45 + metallic * 0.95);
-    vec3 hemi = mix(vec3(0.32, 0.28, 0.24), vec3(0.74, 0.70, 0.64), N.y * 0.5 + 0.5);
-    float rim = pow(1.0 - undv, 2.8) * 0.28;
-    vec3 envSpec = mix(vec3(0.98, 0.93, 0.84), albedo * 1.45, metallic);
+    float specBoost = pow(ndh, mix(140.0, 32.0, r)) * (0.20 + metallic * 1.10);
+    vec3 hemi = mix(vec3(0.30, 0.26, 0.22), vec3(0.70, 0.66, 0.60), N.y * 0.5 + 0.5);
+    float rim = pow(1.0 - undv, 2.8) * 0.24;
+    vec3 envSpec = mix(vec3(0.98, 0.93, 0.84), albedo * 1.42, metallic);
     lit = lit * mix(0.55, 1.0, ao)
       + albedo * hemi * mix(0.45, 1.0, ao) * (1.0 - metallic * 0.52)
-      + envSpec * (specBoost + rim * (0.35 + metallic * 0.65))
+      + envSpec * (specBoost + rim * (0.30 + metallic * 0.70))
       + emissive;
-    vec3 srgb = pow(acesTone(max(lit, vec3(0.0)) * 1.06), vec3(1.0 / 2.2));
+    vec3 srgb = pow(acesTone(max(lit, vec3(0.0)) * 1.04), vec3(1.0 / 2.2));
     result = vec4(srgb, alpha);
     return true;
   }
@@ -81,6 +82,15 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
     return true;
   }
 
+  if (shadingId == 20) {
+    float fres = pow(1.0 - ndv, 1.8);
+    float pulse = 0.90 + 0.10 * sin(time * 5.0);
+    vec3 ringCol = mix(albedo * 1.15, vec3(1.0, 0.55, 0.46), fres * 0.75) * pulse;
+    float haloAlpha = clamp(alpha * (0.28 + fres * 0.72), 0.16, 0.52);
+    result = vec4(ringCol + emissive, haloAlpha);
+    return true;
+  }
+
   if (shadingId == 16) {
     float r = clamp(roughness, 0.16, 0.96);
     float a = r * r;
@@ -90,10 +100,10 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
     vec3 f0 = mix(vec3(0.038), albedo, metallic);
     vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
     float sunVis = mix(0.32, 1.0, shadow);
-    vec3 sunRad = vec3(2.08, 1.82, 1.46) * sunVis;
+    vec3 sunRad = vec3(1.84, 1.62, 1.32) * sunVis;
     vec3 total = shadeGgx(keyDir, sunRad, N, V, diffBase, f0, a2, k, gvDenom);
     vec3 fillDir = normalize(vec3(0.58, 0.40, -0.60));
-    total += shadeGgx(fillDir, vec3(0.28, 0.34, 0.44), N, V, diffBase, f0, a2, k, gvDenom);
+    total += shadeGgx(fillDir, vec3(0.25, 0.30, 0.39), N, V, diffBase, f0, a2, k, gvDenom);
     for (int i = 0; i < 16; i++) {
       if (i >= uLightCount) break;
       vec4 posRad = uLightPosRad[i];
@@ -110,11 +120,11 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
         total += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.65), N, V, diffBase, f0, a2, k, gvDenom);
       }
     }
-    vec3 hemi = mix(vec3(0.30, 0.32, 0.38), vec3(0.66, 0.62, 0.54), N.y * 0.5 + 0.5);
-    float creaseAo = mix(0.30, 1.0, ao);
+    vec3 hemi = mix(vec3(0.27, 0.29, 0.34), vec3(0.58, 0.54, 0.48), N.y * 0.5 + 0.5);
+    float creaseAo = mix(0.28, 1.0, ao);
     vec3 ambient = albedo * hemi * creaseAo * (1.0 - metallic * 0.58);
-    float rim = pow(1.0 - ndv, 3.0) * smoothstep(-0.15, 0.9, N.y) * 0.16;
-    vec3 lit = ambient + total * mix(0.48, 1.0, ao) + vec3(0.98, 0.90, 0.78) * rim + emissive;
+    float rim = pow(1.0 - ndv, 3.0) * smoothstep(-0.15, 0.9, N.y) * 0.14;
+    vec3 lit = ambient + total * mix(0.46, 1.0, ao) + vec3(0.98, 0.90, 0.78) * rim + emissive;
     lit = mix(lit, mistCol, fog);
     result = vec4(max(lit, vec3(0.0)), alpha);
     return true;
@@ -215,25 +225,43 @@ function loadGhostForCourse(blood, statePtr, cid) {
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.samples)) return;
     const arr = parsed.samples;
-    for (let i = 0; i + 6 < arr.length; i += 7) {
-      blood.shudama_ghost_push?.(
-        statePtr,
-        arr[i],
-        arr[i + 1],
-        arr[i + 2],
-        arr[i + 3],
-        arr[i + 4],
-        arr[i + 5],
-        arr[i + 6],
-      );
+    const limit = Math.min(arr.length, MAX_GHOST_FLOATS);
+    for (let i = 0; i + 6 < limit; i += 7) {
+      const px = arr[i];
+      const py = arr[i + 1];
+      const pz = arr[i + 2];
+      let qx = arr[i + 3];
+      let qy = arr[i + 4];
+      let qz = arr[i + 5];
+      let qw = arr[i + 6];
+      if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)
+        || !Number.isFinite(qx) || !Number.isFinite(qy) || !Number.isFinite(qz) || !Number.isFinite(qw)) {
+        continue;
+      }
+      const ql = Math.hypot(qx, qy, qz, qw);
+      if (ql > 1e-6) {
+        qx /= ql;
+        qy /= ql;
+        qz /= ql;
+        qw /= ql;
+      } else {
+        qx = 0;
+        qy = 0;
+        qz = 0;
+        qw = 1;
+      }
+      blood.shudama_ghost_push?.(statePtr, px, py, pz, qx, qy, qz, qw);
     }
-    blood.shudama_ghost_set_time?.(statePtr, (parsed.timeMs ?? 0) >>> 0);
+    const timeMs = Number.isFinite(parsed.timeMs) && parsed.timeMs >= 0 && parsed.timeMs <= 3600000
+      ? Math.floor(parsed.timeMs) >>> 0
+      : 0;
+    blood.shudama_ghost_set_time?.(statePtr, timeMs);
   } catch {}
 }
 
 function saveGhostForCourse(blood, statePtr, cid) {
   try {
-    const count = (blood.shudama_ghost_count?.(statePtr) ?? 0) >>> 0;
+    const count = Math.min((blood.shudama_ghost_count?.(statePtr) ?? 0) >>> 0, 3600);
     const timeMs = (blood.shudama_ghost_time_ms?.(statePtr) ?? 0) >>> 0;
     if (count < 2) return;
     const samples = [];
@@ -273,9 +301,12 @@ bootGame({
       if (!Array.isArray(parsed)) return;
       for (let i = 0; i < parsed.length && i < COURSE_COUNT; i++) {
         const rec = parsed[i];
-        if (rec && typeof rec.bestMs === 'number' && typeof rec.medal === 'number') {
-          blood.shudama_set_record?.(statePtr, i >>> 0, rec.bestMs >>> 0, rec.medal >>> 0);
-        }
+        if (!rec || !Number.isFinite(rec.bestMs) || !Number.isFinite(rec.medal)) continue;
+        const bestMs = Math.floor(rec.bestMs);
+        const medal = Math.floor(rec.medal);
+        if (bestMs < 0 || bestMs > 3600000 || medal < 0 || medal > 3) continue;
+        if (medal > 0 && bestMs === 0) continue;
+        blood.shudama_set_record?.(statePtr, i >>> 0, bestMs >>> 0, medal >>> 0);
       }
     },
     isDirty(blood, statePtr) {
@@ -307,7 +338,7 @@ bootGame({
     const courseParam = params.get('course');
     if (shotName && SHOT_IDS[shotName]) {
       blood.shudama_apply_shot?.(statePtr, SHOT_IDS[shotName]);
-      lastLoadedGhostCourse = (blood.shudama_get_course?.(statePtr) ?? 0) >>> 0;
+      lastLoadedGhostCourse = -1;
     } else if (courseParam !== null) {
       const parsed = Number.parseInt(courseParam, 10);
       if (Number.isFinite(parsed) && parsed >= 1 && parsed <= COURSE_COUNT) {
@@ -335,7 +366,10 @@ bootGame({
       },
       applyShot(idOrName) {
         const id = typeof idOrName === 'string' ? (SHOT_IDS[idOrName] || 0) : (idOrName >>> 0);
-        if (id > 0) blood.shudama_apply_shot?.(statePtr, id);
+        if (id > 0) {
+          blood.shudama_apply_shot?.(statePtr, id);
+          lastLoadedGhostCourse = -1;
+        }
       },
       telemetry() {
         return {

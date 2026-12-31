@@ -347,7 +347,7 @@ pub fn build_course_ink_slalom() -> CourseSpec {
     add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Rail, 1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 0.0, 0.0, -4.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
-    add_tile(mut c, .Curve, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_INK_SLICK, false)
+    add_tile(mut c, .Curve, 0.0, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 4.0, 0.0, -8.0, pi * 0.5, gota.physics.SURFACE_INK_SLICK, true)
     add_tile(mut c, .Curve, 8.0, 0.0, -8.0, pi, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 8.0, 0.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
@@ -467,10 +467,10 @@ pub fn build_course_wet_calligraphy() -> CourseSpec {
     add_tile(mut c, .Rail, 1.825, 0.0, -8.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 0.0, 0.0, -12.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
     add_tile(mut c, .Rail, -1.825, 0.0, -12.0, 0.0, gota.physics.SURFACE_PAPER, false)
-    add_tile(mut c, .Curve, 0.0, 0.0, -16.0, 0.0, gota.physics.SURFACE_INK_SLICK, false)
+    add_tile(mut c, .Curve, 0.0, 0.0, -16.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 4.0, 0.0, -16.0, pi * 0.5, gota.physics.SURFACE_INK_SLICK, true)
     add_tile(mut c, .Rail, 4.0, 0.0, -17.825, pi * 0.5, gota.physics.SURFACE_PAPER, false)
-    add_tile(mut c, .Curve, 8.0, 0.0, -16.0, pi, gota.physics.SURFACE_INK_SLICK, false)
+    add_tile(mut c, .Curve, 8.0, 0.0, -16.0, pi, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 8.0, 0.0, -20.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Ramp, 8.0, 0.0, -24.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Straight, 8.0, 2.0, -28.0, 0.0, gota.physics.SURFACE_INK_SLICK, true)
@@ -545,7 +545,7 @@ pub fn build_course_tear_fold() -> CourseSpec {
 
 pub fn build_course_urchin_gauntlet() -> CourseSpec {
     let up = gota.math.vec3(0.0, 1.0, 0.0)
-    let c = empty_course(5, 38.0, 27.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(0.0, 2.0, -42.5), -12.0)
+    let c = empty_course(5, 38.0, 27.0, gota.math.vec3(0.0, 0.0, 0.0), gota.math.vec3(0.0, 2.0, -44.0), -12.0)
 
     add_tile(mut c, .Straight, 0.0, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
     add_tile(mut c, .Rail, -1.825, 0.0, 0.0, 0.0, gota.physics.SURFACE_PAPER, false)
@@ -575,10 +575,10 @@ pub fn build_course_urchin_gauntlet() -> CourseSpec {
         3.8,
         0.25,
     )
-    add_tile(mut c, .Straight, 0.0, 2.0, -38.0, 0.0, gota.physics.SURFACE_PAPER, false)
-    add_tile(mut c, .Rail, -1.825, 2.0, -38.0, 0.0, gota.physics.SURFACE_PAPER, false)
-    add_tile(mut c, .Rail, 1.825, 2.0, -38.0, 0.0, gota.physics.SURFACE_PAPER, false)
-    add_tile(mut c, .Straight, 0.0, 2.0, -42.0, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 2.0, -39.5, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, -1.825, 2.0, -39.5, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Rail, 1.825, 2.0, -39.5, 0.0, gota.physics.SURFACE_PAPER, false)
+    add_tile(mut c, .Straight, 0.0, 2.0, -43.5, 0.0, gota.physics.SURFACE_PAPER, false)
 
     add_powerup(mut c, 0.0, 0.50, -3.5, .ShockAbsorber)
     add_powerup(mut c, 0.0, 0.50, -21.2, .ShockAbsorber)
@@ -589,11 +589,11 @@ pub fn build_course_urchin_gauntlet() -> CourseSpec {
     add_mine(mut c, 0.95, 0.0, -5.2)
     add_mine(mut c, -0.95, 0.0, -7.8)
     add_mine(mut c, 0.95, 0.0, -9.4)
-    add_mine(mut c, 0.0, 0.0, -12.8)
+    add_mine(mut c, 1.15, 0.0, -12.8)
     add_mine(mut c, -1.05, 0.0, -22.8)
     add_mine(mut c, 1.05, 0.0, -22.8)
     add_mine(mut c, 0.85, 2.0, -30.5)
-    add_mine(mut c, -0.85, 2.0, -38.4)
+    add_mine(mut c, -0.85, 2.0, -39.9)
 
     add_gem(mut c, -0.75, 0.45, -5.2, up)
     add_gem(mut c, 0.0, 0.45, -8.5, up)
@@ -602,7 +602,7 @@ pub fn build_course_urchin_gauntlet() -> CourseSpec {
     add_gem(mut c, 0.0, 1.50, -26.4, up)
     add_gem(mut c, 0.0, 2.45, -30.5, up)
     add_gem(mut c, 0.0, 2.55, -35.8, up)
-    add_gem(mut c, 0.65, 2.45, -38.8, up)
+    add_gem(mut c, 0.65, 2.45, -40.3, up)
     c
 }
 
@@ -649,8 +649,8 @@ pub fn build_course_crimson_spire() -> CourseSpec {
     add_gem(mut c, 12.0, 4.45, -16.5, up)
     add_gem(mut c, 12.0, 5.55, -20.5, up)
     add_gem(mut c, 12.0, 6.45, -25.4, up)
-    add_gem(mut c, 12.0, 5.20, -31.4, up)
-    add_gem(mut c, 12.0, 3.70, -33.8, up)
+    add_gem(mut c, 12.0, 5.75, -31.4, up)
+    add_gem(mut c, 12.0, 5.40, -33.8, up)
     c
 }
 
@@ -716,7 +716,7 @@ pub fn build_course_origami_cathedral() -> CourseSpec {
     add_mine(mut c, x_out - 0.95, 0.0, -21.5)
     add_mine(mut c, x_out + 0.95, 0.0, -22.8)
     add_bumper(mut c, x_out - 1.2, 0.0, -32.2, 0.2, 14.0)
-    add_hourglass(mut c, x_out, 0.55, -22.1, 5.0)
+    add_hourglass(mut c, 5.2, 0.55, -22.1, 5.0)
     add_hourglass(mut c, x_out + 1.1, 2.55, -40.0, 5.0)
 
     let b1 = gota.math.PI * 0.5

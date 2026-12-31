@@ -32,20 +32,32 @@ Build the release WebAssembly module and start the local server:
 
 Open `http://127.0.0.1:4191` in a WebGL2-capable browser (pass a custom port as `./scripts/serve.sh <port>`).
 
+## Courses & Features
+
+- **8 Handcrafted Origami Courses:** `01 FIRST FOLD`, `02 INK SLALOM`, `03 GRAVITY LOOP`, `04 WET CALLIGRAPHY`, `05 TEAR ALONG THE FOLD`, `06 URCHIN GAUNTLET`, `07 CRIMSON SPIRE`, and `08 ORIGAMI CATHEDRAL`.
+- **5 Powerups & Hazards:** Origami Crane (Gyrocopter glide), Paper Spring (Super Jump), Super Speed ink flare, Shock Absorber wax ring, Time-Fold Hourglass (`-5s` clock pause), Hanko gravity-flip seals, wet sumi-ink slicks, hinged paper trapdoors, moving cardstock platforms, and spiky kusudama mines.
+- **20 Hz Personal-Best Ghost Replays & Medals:** Automatic local persistence for best times, Gold & Crimson Wax Seals, and toggleable PB ghost marble racing.
+- **Pure-Blood Audio & Art:** 23 sculpted Rubric Fold GLBs with baked fold-crease AO/grain PBR textures and 20 synthesized 22050 Hz WAV cues (including velocity-pitched rolling and ink-sliding loops).
+
+## Controls
+
+| Action | Input |
+|---|---|
+| Roll marble | `W A S D` / Arrow keys / Left stick |
+| Camera orbit | Mouse (Pointer Lock on click) / Right stick |
+| Jump | `Space` / South gamepad button |
+| Use powerup | `E` / `Left Click` / West gamepad button |
+| Toggle PB ghost | `G` |
+| Quick restart | `R` |
+| Mute audio | `M` |
+| Course Select Desk | `Esc` (or `1`–`8` direct course jump) |
+
 ## Concept Plates & Art Bible
 
 - [`docs/concepts/style.txt`](docs/concepts/style.txt) — Strict Rubric Fold palette, material, and origami sculpting rules
 - [`docs/concepts/01-gameplay.jpg`](docs/concepts/01-gameplay.jpg) — Primary gameplay view, folded track ribbon, vertical loop, torii finish gate, and paper-slip HUD
 - [`docs/concepts/02-props-powerups.jpg`](docs/concepts/02-props-powerups.jpg) — Modular origami track kit, hero wax marble, collectibles, surfaces, powerups, and hazards
 - [`docs/concepts/03-hud-menus.jpg`](docs/concepts/03-hud-menus.jpg) — Gameplay HUD detail, stamped hanko banners, Origami Course Select Desk, and Course Complete Medal Slip
-
-## Milestone Roadmap
-
-1. **M0 — Foundation (Complete):** Repository scaffold, locked Rubric Fold art bible and concept plates, pinned `gota.math` (`v0.2.0`), passing `blood test`, and release `wasm32` build script.
-2. **M1 — Physics Core (`gota.physics`):** Upstream 120 Hz sphere-vs-triangle-mesh solver, gravity-flip basis, surface friction/restitution, and `Vanilagy/MarbleBlast` oracle test parity.
-3. **M2 — Vertical Slice (`01 First Fold`):** Synced `gota/web` shell, Baku-authored origami track kit + sealing-wax marble with baked >= 512px fold-crease AO/grain PBR maps, orbit-follow camera, paper-slip HUD, and live Chromium visual + GPU benchmark gates.
-4. **M3 — Powerups, Hazards & Velocity Audio:** Gyrocopter crane, Super Jump spring, Super Speed ink flare, Shock Absorber wax ring, Hanko gravity-flip seals, Time-Fold hourglasses, ink-slick ice, origami urchin bombs, `gota.vfx` ink/confetti particles, and velocity-pitched rolling Web Audio.
-5. **M4 — Course Desk, Ghosts & Polish:** Full course progression (`01 First Fold`, `02 Ink Slalom`, `03 Gravity Loop`, `04 Crimson Spire`, and beyond), Origami Course Select Desk, gold/crimson wax Medal Slips, ghost replays, and 60 FPS @ 1080p verification.
 
 ## License
 

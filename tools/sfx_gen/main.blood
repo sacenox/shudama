@@ -137,7 +137,8 @@ priv fn gen_hyoshigi(freq: f64, dur: f64, seed: u32) -> Vec<f64> {
         let body = std.f64.sin(TAU * freq * t) * 0.65
             + std.f64.sin(TAU * freq * 2.71 * t) * 0.32 * std.f64.exp(-t * 38.0)
             + std.f64.sin(TAU * freq * 4.18 * t) * 0.15 * std.f64.exp(-t * 52.0)
-        out.push((body * env + click) * 0.82)
+        let ramp = std.f64.min(1.0, t * 400.0)
+        out.push((body * env + click) * 0.82 * ramp)
     }
     out
 }
@@ -176,7 +177,8 @@ priv fn gen_jump() -> Vec<f64> {
         let w = rng.next_f64()
         lp += 0.28 * (w - lp)
         let snap = lp * std.f64.exp(-t * 50.0) * 0.32
-        out.push((std.f64.sin(ph) * 0.58 + std.f64.sin(ph * 2.0) * 0.16) * env + snap)
+        let ramp = std.f64.min(1.0, t * 400.0)
+        out.push(((std.f64.sin(ph) * 0.58 + std.f64.sin(ph * 2.0) * 0.16) * env + snap) * ramp)
     }
     out
 }
@@ -195,7 +197,8 @@ priv fn gen_bounce() -> Vec<f64> {
         let w = rng.next_f64()
         lp += 0.35 * (w - lp)
         let tap = lp * std.f64.exp(-t * 95.0) * 0.38
-        out.push(std.f64.sin(ph) * env * 0.72 + tap)
+        let ramp = std.f64.min(1.0, t * 400.0)
+        out.push((std.f64.sin(ph) * env * 0.72 + tap) * ramp)
     }
     out
 }
@@ -286,7 +289,8 @@ priv fn gen_powerup() -> Vec<f64> {
         let s = std.f64.sin(TAU * 587.33 * t) * 0.36 * e1
             + std.f64.sin(TAU * 783.99 * t) * 0.34 * e2
             + std.f64.sin(TAU * 1174.66 * t) * 0.38 * e3
-        out.push(s + fold)
+        let ramp = std.f64.min(1.0, t * 400.0)
+        out.push((s + fold) * ramp)
     }
     out
 }

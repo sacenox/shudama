@@ -19,8 +19,10 @@ pub struct SimWorld {
     pub clock: gota.physics.FixedClock
     pub kboxes: [gota.physics.KinematicBox; 14]
     pub kbox_count: u32
+    pub oob_bounds: gota.physics.Aabb
     pub mode_timer: f32
     pub run_time: f32
+    pub play_time: f32
     pub bonus_time_left: f32
     pub total_time_bonus: f32
     pub sim_time: f32
@@ -76,6 +78,7 @@ priv fn make_surface_table() -> gota.physics.SurfaceTable {
 
 priv fn build_bvh_into(mut w: SimWorld, c: CourseSpec) {
     let tris = Vec.with_capacity<gota.physics.Tri>(512)
+    let bounds = gota.physics.Aabb.from_point(c.start_pos).expand_point(c.finish_pos)
     for i in 0u64..c.tile_count.to_u64() {
         append_tile_tris(mut tris, c.tiles[i], i.to_i32())
     }
@@ -83,6 +86,24 @@ priv fn build_bvh_into(mut w: SimWorld, c: CourseSpec) {
         if c.bumpers[i].active {
             append_bumper_tris(mut tris, c.bumpers[i], 1000 + i.to_i32())
         }
+    }
+    for i in 0u64..tris.len() {
+        bounds = bounds.union(tris[i].aabb())
+    }
+    for i in 0u64..c.platform_count.to_u64() {
+        if c.platforms[i].active {
+            bounds = bounds.expand_point(c.platforms[i].a).expand_point(c.platforms[i].b)
+        }
+    }
+    for i in 0u64..c.trapdoor_count.to_u64() {
+        if c.trapdoors[i].active {
+            bounds = bounds.expand_point(c.trapdoors[i].deck_center())
+        }
+    }
+    let min_y = gota.math.minf(c.oob_y, bounds.min.y - 10.0)
+    w.oob_bounds = gota.physics.Aabb {
+        min: gota.math.vec3(bounds.min.x - 24.0, min_y, bounds.min.z - 24.0)
+        max: gota.math.vec3(bounds.max.x + 24.0, bounds.max.y + 26.0, bounds.max.z + 24.0)
     }
     let bvh = gota.physics.Bvh.build(tris.view_of())
     let (nc, tc) = bvh.export_into(mut w.bvh_nodes, mut w.bvh_tris)
@@ -130,6 +151,51 @@ priv fn rebuild_kboxes(mut w: SimWorld) {
     w.kbox_count = idx.to_u32()
 }
 
+pub fn SimWorld.init(mut w: SimWorld) {
+    let c = build_course(0)
+    let start_center = c.start_pos.add(gota.math.vec3(0.0, gota.physics.DEFAULT_RADIUS + 0.045, 0.0))
+    w.mode_id = mode_code(.CourseDesk)
+    w.course_id = 0
+    w.selected_card = 0
+    w.course = move c
+    w.bvh_node_count = 0
+    w.bvh_tri_count = 0
+    w.surfaces = make_surface_table()
+    w.body = gota.physics.SphereBody.new(start_center)
+    w.gravity = gota.physics.GravityFrame.new(gota.physics.DEFAULT_GRAVITY_MAG)
+    w.clock = gota.physics.FixedClock.new()
+    w.kbox_count = 0
+    w.oob_bounds = gota.physics.EMPTY_AABB
+    w.mode_timer = 0.0
+    w.run_time = 0.0
+    w.play_time = 0.0
+    w.bonus_time_left = 0.0
+    w.total_time_bonus = 0.0
+    w.sim_time = 0.0
+    w.gems_collected = 0
+    w.held_powerup_id = powerup_code(.None)
+    w.crane_timer = 0.0
+    w.shield_timer = 0.0
+    w.last_countdown_stage = 0
+    w.last_roll_speed = 0.0
+    w.last_slide_speed = 0.0
+    w.new_personal_best = false
+    w.pb_delta_sec = 0.0
+    w.has_pb_delta = false
+    w.last_medal = MEDAL_NONE
+    for i in 0u64..8u64 {
+        w.records[i] = EMPTY_RECORD
+    }
+    w.records_dirty = false
+    w.ghost_enabled = true
+    w.ghost_tick_counter = 0
+    w.ghost_dirty = false
+    w.rec_ghost.clear()
+    w.pb_ghost.clear()
+    build_bvh_into(mut w, w.course)
+    rebuild_kboxes(mut w)
+}
+
 pub fn SimWorld.new() -> SimWorld {
     let c = build_course(0)
     let start_center = c.start_pos.add(gota.math.vec3(0.0, gota.physics.DEFAULT_RADIUS + 0.045, 0.0))
@@ -155,8 +221,10 @@ pub fn SimWorld.new() -> SimWorld {
         clock: gota.physics.FixedClock.new()
         kboxes: [dummy; 14]
         kbox_count: 0
+        oob_bounds: gota.physics.EMPTY_AABB
         mode_timer: 0.0
         run_time: 0.0
+        play_time: 0.0
         bonus_time_left: 0.0
         total_time_bonus: 0.0
         sim_time: 0.0
@@ -232,6 +300,7 @@ pub fn SimWorld.reset_run(mut w: SimWorld, start_countdown: bool) {
     w.set_mode(if start_countdown { .Countdown } else { .Playing })
     w.mode_timer = if start_countdown { COUNTDOWN_SEC } else { 0.0 }
     w.run_time = 0.0
+    w.play_time = 0.0
     w.bonus_time_left = 0.0
     w.total_time_bonus = 0.0
     w.sim_time = 0.0
@@ -252,6 +321,9 @@ pub fn SimWorld.reset_run(mut w: SimWorld, start_countdown: bool) {
 
 pub fn SimWorld.set_record(mut w: SimWorld, course_id: u32, best_ms: u32, medal: u32) {
     if course_id >= COURSE_COUNT { return }
+    if medal > MEDAL_GOLD { return }
+    if best_ms > 3600000 { return }
+    if medal > MEDAL_NONE && best_ms == 0 { return }
     w.records[course_id.to_u64()] = CourseRecord { best_ms, medal }
 }
 
@@ -263,6 +335,49 @@ pub fn SimWorld.raycast(w: SimWorld, origin: gota.math.Vec3, dir: gota.math.Vec3
         dir,
         max_t,
     )
+}
+
+pub fn SimWorld.shadow_raycast(w: SimWorld, origin: gota.math.Vec3, dir: gota.math.Vec3, max_t: f32) -> Option<gota.physics.RayHit> {
+    let unit_dir = dir.normalize_or(gota.math.vec3(0.0, -1.0, 0.0))
+    let best = w.raycast(origin, unit_dir, max_t)
+    let best_t = match best {
+        .Some(h) => h.t
+        .None => max_t
+    }
+    for i in 0u64..w.kbox_count.to_u64() {
+        let kb = w.kboxes[i]
+        if !kb.active { continue }
+        let aabb = kb.aabb()
+        if aabb.ray_hit(origin, unit_dir, best_t) is .Some(t) {
+            if t < best_t {
+                best_t = t
+                let hit_pos = origin.add(unit_dir.scale(t))
+                let rel = hit_pos.sub(kb.pos)
+                let ex = gota.math.maxf(kb.half_extents.x, 0.001)
+                let ey = gota.math.maxf(kb.half_extents.y, 0.001)
+                let ez = gota.math.maxf(kb.half_extents.z, 0.001)
+                let ax = gota.math.absf(rel.x) / ex
+                let ay = gota.math.absf(rel.y) / ey
+                let az = gota.math.absf(rel.z) / ez
+                let n = if ay >= ax && ay >= az {
+                    if rel.y >= 0.0 { gota.math.vec3(0.0, 1.0, 0.0) } else { gota.math.vec3(0.0, -1.0, 0.0) }
+                } else if ax >= az {
+                    if rel.x >= 0.0 { gota.math.vec3(1.0, 0.0, 0.0) } else { gota.math.vec3(-1.0, 0.0, 0.0) }
+                } else {
+                    if rel.z >= 0.0 { gota.math.vec3(0.0, 0.0, 1.0) } else { gota.math.vec3(0.0, 0.0, -1.0) }
+                }
+                best = .Some(gota.physics.RayHit {
+                    t
+                    pos: hit_pos
+                    normal: n
+                    surface_id: kb.surface_id
+                    body_id: kb.body_id
+                    tri_index: 0
+                })
+            }
+        }
+    }
+    best
 }
 
 priv fn step_platforms_and_trapdoors(mut w: SimWorld, dt: f32, mut ev: TickEvents) {
@@ -311,7 +426,7 @@ priv fn step_platforms_and_trapdoors(mut w: SimWorld, dt: f32, mut ev: TickEvent
             td.timer = gota.math.maxf(0.0, td.timer - dt)
             let t = 1.0 - td.timer / TRAP_OPEN_DUR_SEC
             td.angle = TRAP_OPEN_ANGLE * (t * t)
-            w.kboxes[kb_idx].active = td.angle < 0.30
+            w.kboxes[kb_idx].active = false
             if td.timer <= 0.0 {
                 td.state = TRAP_OPEN
                 td.timer = TRAP_HOLD_OPEN_SEC
@@ -330,7 +445,7 @@ priv fn step_platforms_and_trapdoors(mut w: SimWorld, dt: f32, mut ev: TickEvent
             td.timer = gota.math.maxf(0.0, td.timer - dt)
             let t = td.timer / TRAP_CLOSE_DUR_SEC
             td.angle = TRAP_OPEN_ANGLE * t
-            w.kboxes[kb_idx].active = td.angle < 0.30
+            w.kboxes[kb_idx].active = td.angle <= 0.05
             if td.timer <= 0.0 {
                 td.state = TRAP_CLOSED
                 td.timer = 0.0
@@ -457,6 +572,7 @@ pub fn SimWorld.step_tick(
         return ev
     }
 
+    w.play_time += dt
     if w.bonus_time_left > 0.0 {
         w.bonus_time_left = gota.math.maxf(0.0, w.bonus_time_left - dt)
     } else {
@@ -537,9 +653,23 @@ pub fn SimWorld.step_tick(
     w.body.friction = gota.physics.DEFAULT_FRICTION
     w.body.gravity_up = w.gravity.up
 
+    let coyote_jumped = false
+    if jump_pressed && !w.body.grounded {
+        let jn = if w.body.last_contact_normal.dot(w.gravity.up) > 0.2 {
+            w.body.last_contact_normal.normalize_or(w.gravity.up)
+        } else {
+            w.gravity.up
+        }
+        w.body.set_velocity_in_dir(jn, w.body.jump_impulse, true)
+        coyote_jumped = true
+        ev.jumped = true
+        ev.event_pos = w.body.pos
+        ev.event_normal = jn
+    }
+
     let s_in = gota.physics.SphereInput {
         move_dir
-        jump: jump_pressed
+        jump: jump_pressed && !coyote_jumped
         boost_dir: gota.math.ZERO
     }
     let res = gota.physics.step_sphere_slices(
@@ -721,7 +851,7 @@ pub fn SimWorld.step_tick(
         }
     }
 
-    if w.body.pos.y < w.course.oob_y {
+    if !w.oob_bounds.contains(w.body.pos) {
         w.set_mode(.OutOfBounds)
         w.mode_timer = OOB_FREEZE_SEC
         ev.went_oob = true
