@@ -538,20 +538,33 @@ test "rolling populates ribbon trail and cycles ink splatter uvs" {
 }
 
 test "desk cards and medal slip buttons stay inside viewport across resolutions" {
-    let widths = [1280.0f32, 1920.0, 2560.0]
-    let heights = [720.0f32, 1080.0, 1440.0]
-    for r in 0u64..3u64 {
+    let widths = [1280.0f32, 1920.0, 2560.0, 3840.0]
+    let heights = [720.0f32, 1080.0, 1440.0, 2160.0]
+    for r in 0u64..4u64 {
         let fw = widths[r]
         let fh = heights[r]
+        let s = shudama.view.ui_scale_for(fh)
         for cid in 0u32..shudama.sim.COURSE_COUNT {
             let (x, y, w, h) = shudama.view.desk_card_rect(fw, fh, cid)
             assert(x > 0.0 && y > 0.0 && x + w < fw && y + h < fh)
+            let (mx, my, msc) = shudama.view.desk_card_seal_layout(fw, fh, cid, false)
+            assert(mx > x && mx < x + w && my > y && my < y + h && msc > 0.0)
         }
+        let (sx, sy, sw, sh) = shudama.view.medal_slip_rect(fw, fh)
         let ((b1x, b1y, b1w, b1h), (b2x, b2y, b2w, b2h), (b3x, b3y, b3w, b3h), (b4x, b4y, b4w, b4h)) = shudama.view.medal_button_rects(fw, fh)
-        assert(b1x > 0.0 && b1y > 0.0 && b1x + b1w < fw && b1y + b1h < fh)
+        assert(b1x > sx && b1y > sy && b1x + b1w < sx + sw && b1y + b1h < sy + sh)
         assert(b2y > b1y && b3y > b2y && b4x > b3x)
-        assert(b2x + b2w < fw && b4x + b4w < fw && b4y + b4h < fh)
+        assert(b2x + b2w < sx + sw && b4x + b4w < sx + sw && b4y + b4h <= sy + sh - 30.0 * s)
+        let (gx, gy, gw, gh) = shudama.view.hud_gem_slip_rect(fh)
+        let (dx, dy, _) = shudama.view.hud_gem_drop_layout(FONT_ATLAS, 4, 8, fh)
+        assert(dx > gx + 14.0 * s && dx < gx + gw * 0.5 && dy > gy && dy < gy + gh)
     }
+    let cy: f32 = 100.0
+    let base = shudama.view.text_baseline_for_center(FONT_ATLAS, cy, 36.0)
+    let y_big = shudama.view.text_y_from_baseline(FONT_ATLAS, base, 36.0)
+    let y_small = shudama.view.text_y_from_baseline(FONT_ATLAS, base, 24.0)
+    assert(approx(y_big, shudama.view.text_y_centered(FONT_ATLAS, cy, 36.0), 0.01))
+    assert(y_small > y_big)
 }
 
 test "high speed roll and jump through finish gate triggers finish on all courses and never oobs" {

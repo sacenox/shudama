@@ -6,7 +6,22 @@ pub const TEX_DESK: u32 = 3
 pub const TEX_VFX: u32 = 4
 
 pub fn ui_scale_for(fh: f32) -> f32 {
-    gota.math.clampf(fh / 720.0, 0.85, 2.2)
+    gota.math.clampf(fh / 720.0, 0.85, 4.0)
+}
+
+priv const CAP_MID_CELL: f32 = 24.75
+
+pub fn text_y_centered(atlas: gota.font.FontAtlas, center_y: f32, size_px: f32) -> f32 {
+    let cell_scale = size_px / atlas.em_px
+    center_y - (CAP_MID_CELL - (atlas.baseline_y - atlas.ascent_px)) * cell_scale
+}
+
+pub fn text_y_from_baseline(atlas: gota.font.FontAtlas, baseline_y: f32, size_px: f32) -> f32 {
+    baseline_y - (atlas.ascent_px / atlas.em_px) * size_px
+}
+
+pub fn text_baseline_for_center(atlas: gota.font.FontAtlas, center_y: f32, size_px: f32) -> f32 {
+    text_y_centered(atlas, center_y, size_px) + (atlas.ascent_px / atlas.em_px) * size_px
 }
 
 priv fn push_digits(mut buf: [u8], n: u64, v: u32, min_digits: u32) -> u64 {
@@ -196,47 +211,110 @@ pub fn desk_card_lift(selected: bool, s: f32) -> f32 {
     if selected { -5.0 * s } else { 0.0 }
 }
 
+pub fn desk_header_rect(fw: f32, fh: f32) -> (f32, f32, f32, f32) {
+    let s = ui_scale_for(fh)
+    let hdr_w = 660.0 * s
+    let hdr_h = 86.0 * s
+    ((fw - hdr_w) * 0.5, 14.0 * s, hdr_w, hdr_h)
+}
+
+pub fn desk_header_drop_layout(atlas: gota.font.FontAtlas, fw: f32, fh: f32) -> (f32, f32, f32) {
+    let s = ui_scale_for(fh)
+    let (_, hdr_y, _, _) = desk_header_rect(fw, fh)
+    let tw = gota.font.text_width_str(atlas, "SHUDAMA", 31.0 * s)
+    let drop_vis_w = 16.0 * s
+    let gap = 10.0 * s
+    let group_w = tw + gap + drop_vis_w
+    let group_x0 = fw * 0.5 - group_w * 0.5
+    let drop_x = group_x0 + tw + gap + drop_vis_w * 0.5
+    let drop_y = hdr_y + 35.0 * s
+    (drop_x, drop_y, 50.0 * s)
+}
+
 pub fn desk_card_rect(fw: f32, fh: f32, idx: u32) -> (f32, f32, f32, f32) {
     let s = ui_scale_for(fh)
     let col = idx % 4u32
     let row = idx / 4u32
     let gap_x = 24.0 * s
-    let gap_y = 20.0 * s
+    let gap_y = 22.0 * s
     let cw = gota.math.clampf((fw - 136.0 * s - gap_x * 3.0) / 4.0, 206.0 * s, 276.0 * s)
-    let ch = gota.math.clampf((fh - 196.0 * s - gap_y) * 0.5, 204.0 * s, 256.0 * s)
+    let ch = gota.math.clampf((fh - 196.0 * s - gap_y) * 0.5, 204.0 * s, 254.0 * s)
     let total_w = cw * 4.0 + gap_x * 3.0
     let total_h = ch * 2.0 + gap_y
     let x0 = (fw - total_w) * 0.5 + col.to_f32() * (cw + gap_x)
-    let y0 = 112.0 * s + ((fh - 174.0 * s) - total_h) * 0.5 + row.to_f32() * (ch + gap_y)
+    let zone_top = 100.0 * s
+    let zone_h = fh - 152.0 * s
+    let y0 = zone_top + (zone_h - total_h) * 0.5 + row.to_f32() * (ch + gap_y)
     (x0, y0, cw, ch)
+}
+
+pub fn desk_card_seal_layout(fw: f32, fh: f32, idx: u32, selected: bool) -> (f32, f32, f32) {
+    let s = ui_scale_for(fh)
+    let (cx, cy, cw, ch) = desk_card_rect(fw, fh, idx)
+    let lift = desk_card_lift(selected, s)
+    (cx + cw - 45.0 * s, cy + ch - 52.0 * s + lift, 50.0 * s)
 }
 
 pub fn medal_slip_rect(fw: f32, fh: f32) -> (f32, f32, f32, f32) {
     let s = ui_scale_for(fh)
-    let sw = gota.math.clampf(fw * 0.345, 382.0 * s, 446.0 * s)
-    let sh = gota.math.clampf(fh * 0.89, 558.0 * s, 640.0 * s)
+    let sw = gota.math.clampf(fw * 0.35, 392.0 * s, 452.0 * s)
+    let sh = gota.math.clampf(fh * 0.84, 548.0 * s, 608.0 * s)
     let sx = (fw - sw) * 0.5
     let sy = (fh - sh) * 0.5
     (sx, sy, sw, sh)
 }
 
+pub fn medal_slip_seal_layout(fw: f32, fh: f32) -> (f32, f32, f32) {
+    let s = ui_scale_for(fh)
+    let (_, sy, _, _) = medal_slip_rect(fw, fh)
+    (fw * 0.5, sy + 76.0 * s, 92.0 * s)
+}
+
 pub fn medal_button_rects(fw: f32, fh: f32) -> ((f32, f32, f32, f32), (f32, f32, f32, f32), (f32, f32, f32, f32), (f32, f32, f32, f32)) {
     let s = ui_scale_for(fh)
     let (sx, sy, sw, sh) = medal_slip_rect(fw, fh)
-    let bw = sw - 74.0 * s
-    let bh = 44.0 * s
-    let bx = sx + 37.0 * s
-    let b1y = sy + sh - 166.0 * s
-    let b2y = sy + sh - 114.0 * s
-    let b3y = sy + sh - 62.0 * s
-    let gap = 12.0 * s
-    let half_w = (bw - gap) * 0.5
+    let rail_pad = 42.0 * s
+    let lx = sx + rail_pad
+    let rx = sx + sw - rail_pad
+    let rail_w = rx - lx
+    let full_bleed = 6.0 * s
+    let half_bleed = 3.0 * s
+    let bh = 42.0 * s
+    let b3y = sy + sh - 34.0 * s - bh
+    let b2y = b3y - 10.0 * s - bh
+    let b1y = b2y - 10.0 * s - bh
+    let vis_gap = 12.0 * s
+    let half_vis_w = (rail_w - vis_gap) * 0.5
+    let half_w = half_vis_w + half_bleed * 2.0
     (
-        (bx, b1y, bw, bh),
-        (bx, b2y, bw, bh),
-        (bx, b3y, half_w, bh),
-        (bx + half_w + gap, b3y, half_w, bh),
+        (lx - full_bleed, b1y, rail_w + full_bleed * 2.0, bh),
+        (lx - full_bleed, b2y, rail_w + full_bleed * 2.0, bh),
+        (lx - half_bleed, b3y, half_w, bh),
+        (rx - half_vis_w - half_bleed, b3y, half_w, bh),
     )
+}
+
+pub fn hud_gem_slip_rect(fh: f32) -> (f32, f32, f32, f32) {
+    let s = ui_scale_for(fh)
+    (22.0 * s, 18.0 * s, 158.0 * s, 66.0 * s)
+}
+
+pub fn hud_gem_drop_layout(atlas: gota.font.FontAtlas, got: u32, total: u32, fh: f32) -> (f32, f32, f32) {
+    let s = ui_scale_for(fh)
+    let (gem_x, gem_y, gem_w, gem_h) = hud_gem_slip_rect(fh)
+    let cbuf = [0u8; 8]
+    let clen = push_digits(mut cbuf, 0, got, 1)
+    let cw_num = gota.font.text_width_bytes(atlas, cbuf, clen, 36.0 * s)
+    let sbuf = [0u8; 12]
+    let slen = format_slash_total(total, mut sbuf)
+    let sw_tot = gota.font.text_width_bytes(atlas, sbuf, slen, 24.0 * s)
+    let txt_w = cw_num + 5.0 * s + sw_tot
+    let drop_vis_w = 26.0 * s
+    let gap = 14.0 * s
+    let group_w = drop_vis_w + gap + txt_w
+    let usable_cx = gem_x + 4.0 * s + (gem_w - 14.0 * s) * 0.5
+    let gx0 = gota.math.maxf(gem_x + 14.0 * s, usable_cx - group_w * 0.5)
+    (gx0 + drop_vis_w * 0.5, gem_y + gem_h * 0.503 + 2.5 * s, 86.0 * s)
 }
 
 priv fn emit_desk_wood_backdrop(
@@ -372,18 +450,19 @@ priv fn emit_hanko_stamp_rot(
         ui_cnt += 1
     }
     let dot_sz = 5.5 * s
+    let dot_y_off = -0.006 * bh
     if stage == 2 {
-        let dx = -content_w * 0.5 + w_ready + dot_gap * 0.52
-        if w.push_ui_quad_rot(mut data, cx + dx * ca, cy + dx * sa, dot_sz, dot_sz, ang, sr, sg, sb, 0.94) {
+        let dx = -content_w * 0.5 + w_ready + dot_gap * 0.50
+        if w.push_ui_quad_rot(mut data, cx + dx * ca - dot_y_off * sa, cy + dx * sa + dot_y_off * ca, dot_sz, dot_sz, ang, sr, sg, sb, 0.94) {
             ui_cnt += 1
         }
     } else if stage == 3 {
-        let dx1 = -content_w * 0.5 + w_ready + dot_gap * 0.52
+        let dx1 = -content_w * 0.5 + w_ready + dot_gap * 0.50
         let dx2 = -content_w * 0.5 + w_ready + dot_gap + w_set + dot_gap * 0.50
-        if w.push_ui_quad_rot(mut data, cx + dx1 * ca, cy + dx1 * sa, dot_sz, dot_sz, ang, sr, sg, sb, 0.94) {
+        if w.push_ui_quad_rot(mut data, cx + dx1 * ca - dot_y_off * sa, cy + dx1 * sa + dot_y_off * ca, dot_sz, dot_sz, ang, sr, sg, sb, 0.94) {
             ui_cnt += 1
         }
-        if w.push_ui_quad_rot(mut data, cx + dx2 * ca, cy + dx2 * sa, dot_sz, dot_sz, ang, sr, sg, sb, 0.94) {
+        if w.push_ui_quad_rot(mut data, cx + dx2 * ca - dot_y_off * sa, cy + dx2 * sa + dot_y_off * ca, dot_sz, dot_sz, ang, sr, sg, sb, 0.94) {
             ui_cnt += 1
         }
     }
@@ -392,7 +471,9 @@ priv fn emit_hanko_stamp_rot(
     let txt_off = w.data_len.to_u32()
     let txt_cnt: u32 = 0
     let st = gota.font.TextStyle.plain(fsz, sr, sg, sb, 0.96)
-    let y_nudge = 2.0 * s
+    let cell_scale = fsz / atlas.em_px
+    let rot_cap_mid_err = ((CAP_MID_CELL - (atlas.baseline_y - atlas.ascent_px)) - atlas.ascent_px * 0.5) * cell_scale
+    let y_nudge = -rot_cap_mid_err + dot_y_off
     if stage == 1 {
         txt_cnt += gota.font.emit_text_rot(atlas, mut w, mut data, "READY", cx - y_nudge * sa, cy + y_nudge * ca, ang, st)
     } else if stage == 2 {
@@ -450,17 +531,14 @@ pub fn render_ui(
                 }
             }
 
-            let hdr_w = 640.0 * s
-            let hdr_h = 84.0 * s
-            let hdr_x = (fw - hdr_w) * 0.5
-            let hdr_y = 14.0 * s
+            let (hdr_x, hdr_y, hdr_w, hdr_h) = desk_header_rect(fw, fh)
 
             let hint = "CLICK CARD OR [1-8] / [ENTER] TO ROLL   |   WASD MOVE   SPACE JUMP   E/LMB ITEM   G GHOST   R RETRY"
             let hw = gota.font.text_width_str(atlas, hint, 11.6 * s)
-            let hint_w = hw + 96.0 * s
+            let hint_w = hw + 104.0 * s
             let hint_h = 38.0 * s
             let hint_x = (fw - hint_w) * 0.5
-            let hint_y = fh - 48.0 * s
+            let hint_y = fh - 14.0 * s - hint_h
 
             let ui_off = w.data_len.to_u32()
             let ui_cnt: u32 = 0
@@ -503,9 +581,11 @@ pub fn render_ui(
                 let v0 = row * 0.5 + 0.004
                 let u1 = (col + 1.0) * 0.25 - 0.002
                 let v1 = (row + 1.0) * 0.5 - 0.004
-                let ill_sz = gota.math.minf(cw - 32.0 * s, ch - 112.0 * s)
+                let ill_zone_top = 51.0 * s
+                let ill_zone_bot = ch - 72.5 * s
+                let ill_sz = gota.math.minf(cw - 44.0 * s, (ill_zone_bot - ill_zone_top) * 1.02)
                 let icx = cx + cw * 0.5
-                let icy = cy + 56.0 * s + ill_sz * 0.48 + lift
+                let icy = cy + (ill_zone_top + ill_zone_bot) * 0.5 + lift
                 if w.push_ui_sprite_rot(mut data, icx, icy, ill_sz, ill_sz, 0.0, u0, v0, u1, v1, 1.0, 1.0, 1.0, 0.98) {
                     card_cnt += 1
                 }
@@ -516,59 +596,79 @@ pub fn render_ui(
             let q: u32 = 0
             let title = "SHUDAMA"
             let tw = gota.font.text_width_str(atlas, title, 31.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, title, fw * 0.5 - tw * 0.5 - 22.0 * s, hdr_y + 13.0 * s, gota.font.TextStyle.plain(31.0 * s, ink_r, ink_g, ink_b, 0.98))
+            let title_group_w = tw + 10.0 * s + 16.0 * s
+            let title_x = fw * 0.5 - title_group_w * 0.5
+            let title_y = text_y_centered(atlas, hdr_y + 32.0 * s, 31.0 * s)
+            q += gota.font.emit_text(atlas, mut w, mut data, title, title_x, title_y, gota.font.TextStyle.plain(31.0 * s, ink_r, ink_g, ink_b, 0.98))
             let sub = "ORIGAMI COURSE SELECT DESK"
             let sw = gota.font.text_width_str(atlas, sub, 12.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, sub, fw * 0.5 - sw * 0.5, hdr_y + 52.0 * s, gota.font.TextStyle.plain(12.0 * s, red_r, red_g, red_b, 0.96))
+            q += gota.font.emit_text(atlas, mut w, mut data, sub, fw * 0.5 - sw * 0.5, text_y_centered(atlas, hdr_y + 61.0 * s, 12.0 * s), gota.font.TextStyle.plain(12.0 * s, red_r, red_g, red_b, 0.96))
+
+            let stat_sz = 13.0 * s
+            let stat_y = text_y_centered(atlas, hdr_y + hdr_h * 0.5, stat_sz)
+            let stat_inset = 42.0 * s
 
             let g_buf = [0u8; 16]
             let g_len = format_ratio(gold_cnt, shudama.sim.COURSE_COUNT, mut g_buf)
-            q += gota.font.emit_text(atlas, mut w, mut data, "GOLD ", hdr_x + 44.0 * s, hdr_y + 33.0 * s, gota.font.TextStyle.plain(13.0 * s, 0.68, 0.50, 0.14, 0.96))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, g_buf, g_len, hdr_x + 90.0 * s, hdr_y + 33.0 * s, gota.font.TextStyle.plain(13.0 * s, ink_r, ink_g, ink_b, 0.94))
+            let g_lbl_w = gota.font.text_width_str(atlas, "GOLD ", stat_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, "GOLD ", hdr_x + stat_inset, stat_y, gota.font.TextStyle.plain(stat_sz, 0.68, 0.50, 0.14, 0.96))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, g_buf, g_len, hdr_x + stat_inset + g_lbl_w, stat_y, gota.font.TextStyle.plain(stat_sz, ink_r, ink_g, ink_b, 0.94))
 
             let p_buf = [0u8; 16]
             let p_len = format_ratio(par_cnt, shudama.sim.COURSE_COUNT, mut p_buf)
-            q += gota.font.emit_text(atlas, mut w, mut data, "SEALS ", hdr_x + hdr_w - 138.0 * s, hdr_y + 33.0 * s, gota.font.TextStyle.plain(13.0 * s, red_r, red_g, red_b, 0.96))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, p_buf, p_len, hdr_x + hdr_w - 84.0 * s, hdr_y + 33.0 * s, gota.font.TextStyle.plain(13.0 * s, ink_r, ink_g, ink_b, 0.94))
+            let p_lbl_w = gota.font.text_width_str(atlas, "SEALS ", stat_sz)
+            let p_val_w = gota.font.text_width_bytes(atlas, p_buf, p_len, stat_sz)
+            let p_x0 = hdr_x + hdr_w - stat_inset - (p_lbl_w + p_val_w)
+            q += gota.font.emit_text(atlas, mut w, mut data, "SEALS ", p_x0, stat_y, gota.font.TextStyle.plain(stat_sz, red_r, red_g, red_b, 0.96))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, p_buf, p_len, p_x0 + p_lbl_w, stat_y, gota.font.TextStyle.plain(stat_sz, ink_r, ink_g, ink_b, 0.94))
 
             for cid in 0u32..shudama.sim.COURSE_COUNT {
                 let (cx, cy, cw, ch) = desk_card_rect(fw, fh, cid)
                 let sel = sim.selected_card == cid
                 let lift = desk_card_lift(sel, s)
                 let ty = cy + lift
+                let lx = cx + 24.0 * s
 
                 let num_s = shudama.sim.course_code_label(cid)
                 let nw = gota.font.text_width_str(atlas, num_s, 19.0 * s)
-                q += gota.font.emit_text(atlas, mut w, mut data, num_s, cx + cw * 0.5 - nw * 0.5, ty + 14.0 * s, gota.font.TextStyle.plain(19.0 * s, if sel { red_r } else { ink_r }, if sel { red_g } else { ink_g }, if sel { red_b } else { ink_b }, 0.96))
+                q += gota.font.emit_text(atlas, mut w, mut data, num_s, cx + cw * 0.5 - nw * 0.5, text_y_centered(atlas, ty + 27.0 * s, 19.0 * s), gota.font.TextStyle.plain(19.0 * s, if sel { red_r } else { ink_r }, if sel { red_g } else { ink_g }, if sel { red_b } else { ink_b }, 0.96))
 
                 let cname = shudama.sim.course_short_name(cid)
                 let cnw = gota.font.text_width_str(atlas, cname, 13.8 * s)
-                q += gota.font.emit_text(atlas, mut w, mut data, cname, cx + cw * 0.5 - cnw * 0.5, ty + 36.0 * s, gota.font.TextStyle.plain(13.8 * s, ink_r, ink_g, ink_b, 0.96))
+                q += gota.font.emit_text(atlas, mut w, mut data, cname, cx + cw * 0.5 - cnw * 0.5, text_y_centered(atlas, ty + 46.0 * s, 13.8 * s), gota.font.TextStyle.plain(13.8 * s, ink_r, ink_g, ink_b, 0.96))
 
                 let (par_s, gold_s) = shudama.sim.course_par_gold(cid)
                 let rec = sim.records[cid.to_u64()]
-                q += gota.font.emit_text(atlas, mut w, mut data, "BEST TIME", cx + 22.0 * s, ty + ch - 68.0 * s, gota.font.TextStyle.plain(9.8 * s, 0.42, 0.37, 0.31, 0.92))
+                let meta_sz = 9.8 * s
+                let time_sz = 18.0 * s
+                q += gota.font.emit_text(atlas, mut w, mut data, "BEST TIME", lx, text_y_centered(atlas, ty + ch - 69.0 * s, meta_sz), gota.font.TextStyle.plain(meta_sz, 0.42, 0.37, 0.31, 0.92))
 
+                let time_y = text_y_centered(atlas, ty + ch - 52.0 * s, time_sz)
                 if rec.best_ms > 0 {
                     let tbuf = [0u8; 16]
                     let tlen = format_time_tenths(rec.best_ms.to_f32() / 1000.0, mut tbuf)
-                    q += gota.font.emit_text_bytes(atlas, mut w, mut data, tbuf, tlen, cx + 22.0 * s, ty + ch - 53.0 * s, gota.font.TextStyle.plain(18.0 * s, ink_r, ink_g, ink_b, 0.98))
+                    q += gota.font.emit_text_bytes(atlas, mut w, mut data, tbuf, tlen, lx, time_y, gota.font.TextStyle.plain(time_sz, ink_r, ink_g, ink_b, 0.98))
                 } else {
-                    q += gota.font.emit_text(atlas, mut w, mut data, "--:--.-", cx + 22.0 * s, ty + ch - 53.0 * s, gota.font.TextStyle.plain(18.0 * s, 0.54, 0.49, 0.42, 0.85))
+                    q += gota.font.emit_text(atlas, mut w, mut data, "--:--.-", lx, time_y, gota.font.TextStyle.plain(time_sz, 0.54, 0.49, 0.42, 0.85))
                 }
 
+                let par_y = text_y_centered(atlas, ty + ch - 35.0 * s, meta_sz)
                 let pbuf = [0u8; 16]
                 let plen = format_time_tenths(par_s, mut pbuf)
-                q += gota.font.emit_text(atlas, mut w, mut data, "PAR ", cx + 22.0 * s, ty + ch - 29.0 * s, gota.font.TextStyle.plain(9.8 * s, 0.42, 0.37, 0.31, 0.90))
-                q += gota.font.emit_text_bytes(atlas, mut w, mut data, pbuf, plen, cx + 48.0 * s, ty + ch - 29.0 * s, gota.font.TextStyle.plain(9.8 * s, ink_r, ink_g, ink_b, 0.90))
+                let par_lbl_w = gota.font.text_width_str(atlas, "PAR ", meta_sz)
+                let par_val_w = gota.font.text_width_bytes(atlas, pbuf, plen, meta_sz)
+                q += gota.font.emit_text(atlas, mut w, mut data, "PAR ", lx, par_y, gota.font.TextStyle.plain(meta_sz, 0.42, 0.37, 0.31, 0.90))
+                q += gota.font.emit_text_bytes(atlas, mut w, mut data, pbuf, plen, lx + par_lbl_w, par_y, gota.font.TextStyle.plain(meta_sz, ink_r, ink_g, ink_b, 0.90))
 
                 let gbuf = [0u8; 16]
                 let glen = format_time_tenths(gold_s, mut gbuf)
-                q += gota.font.emit_text(atlas, mut w, mut data, "GOLD ", cx + 98.0 * s, ty + ch - 29.0 * s, gota.font.TextStyle.plain(9.8 * s, 0.68, 0.50, 0.14, 0.95))
-                q += gota.font.emit_text_bytes(atlas, mut w, mut data, gbuf, glen, cx + 131.0 * s, ty + ch - 29.0 * s, gota.font.TextStyle.plain(9.8 * s, ink_r, ink_g, ink_b, 0.90))
+                let gx = lx + par_lbl_w + par_val_w + 11.0 * s
+                let gold_lbl_w = gota.font.text_width_str(atlas, "GOLD ", meta_sz)
+                q += gota.font.emit_text(atlas, mut w, mut data, "GOLD ", gx, par_y, gota.font.TextStyle.plain(meta_sz, 0.68, 0.50, 0.14, 0.95))
+                q += gota.font.emit_text_bytes(atlas, mut w, mut data, gbuf, glen, gx + gold_lbl_w, par_y, gota.font.TextStyle.plain(meta_sz, ink_r, ink_g, ink_b, 0.90))
             }
 
-            q += gota.font.emit_text(atlas, mut w, mut data, hint, hint_x + 48.0 * s, hint_y + 13.0 * s, gota.font.TextStyle.plain(11.6 * s, ink_r, ink_g, ink_b, 0.94))
+            q += gota.font.emit_text(atlas, mut w, mut data, hint, hint_x + (hint_w - hw) * 0.5, text_y_centered(atlas, hint_y + hint_h * 0.5, 11.6 * s), gota.font.TextStyle.plain(11.6 * s, ink_r, ink_g, ink_b, 0.94))
             w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, txt_off)
         }
         .Finish => {
@@ -582,10 +682,16 @@ pub fn render_ui(
             let ui_off = w.data_len.to_u32()
             let ui_cnt: u32 = 0
 
+            let pad = 42.0 * s
+            let lx = sx + pad
+            let rx = sx + sw - pad
+            let content_w = sw - pad * 2.0
+            let div_y = sy + 190.0 * s
+
             ui_cnt += push_shadow_sprite(mut w, mut data, sx, sy, sw, sh, 0.0, 0.0, 0.375, 0.453125, 8.0 * s, 10.0 * s, 0.30)
             if w.push_ui_sprite(mut data, sx, sy, sw, sh, 0.0, 0.0, 0.375, 0.453125, 1.0, 1.0, 1.0, 0.99) { ui_cnt += 1 }
 
-            if w.push_ui_quad_rot(mut data, cx, sy + 196.0 * s, sw - 74.0 * s, 1.5 * s, 0.0, 0.72, 0.65, 0.56, 0.80) { ui_cnt += 1 }
+            if w.push_ui_quad_rot(mut data, cx, div_y, content_w, 1.5 * s, 0.0, 0.72, 0.65, 0.56, 0.80) { ui_cnt += 1 }
 
             let b1_lift = if finish_hover == 0 { -2.0 * s } else { 0.0 }
             let b1_tint = if finish_hover == 0 { 1.12f32 } else { 1.0f32 }
@@ -614,71 +720,87 @@ pub fn render_ui(
 
             let code_s = shudama.sim.course_code_label(sim.course_id)
             let c_lbl = "COURSE "
-            let c_total = gota.font.text_width_str(atlas, c_lbl, 14.5 * s) + gota.font.text_width_str(atlas, code_s, 14.5 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, c_lbl, cx - c_total * 0.5, sy + 134.0 * s, gota.font.TextStyle.plain(14.5 * s, 0.42, 0.37, 0.32, 0.92))
-            q += gota.font.emit_text(atlas, mut w, mut data, code_s, cx - c_total * 0.5 + gota.font.text_width_str(atlas, c_lbl, 14.5 * s), sy + 134.0 * s, gota.font.TextStyle.plain(14.5 * s, red_r, red_g, red_b, 0.96))
+            let c_sz = 14.0 * s
+            let c_lbl_w = gota.font.text_width_str(atlas, c_lbl, c_sz)
+            let c_total = c_lbl_w + gota.font.text_width_str(atlas, code_s, c_sz)
+            let c_y = text_y_centered(atlas, sy + 136.0 * s, c_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, c_lbl, cx - c_total * 0.5, c_y, gota.font.TextStyle.plain(c_sz, 0.42, 0.37, 0.32, 0.92))
+            q += gota.font.emit_text(atlas, mut w, mut data, code_s, cx - c_total * 0.5 + c_lbl_w, c_y, gota.font.TextStyle.plain(c_sz, red_r, red_g, red_b, 0.96))
 
             let cname = shudama.sim.course_name(sim.course_id)
-            let cnw = gota.font.text_width_str(atlas, cname, 26.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, cname, cx - cnw * 0.5, sy + 157.0 * s, gota.font.TextStyle.plain(26.0 * s, ink_r, ink_g, ink_b, 0.98))
+            let cn_sz = 26.0 * s
+            let cnw = gota.font.text_width_str(atlas, cname, cn_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, cname, cx - cnw * 0.5, text_y_centered(atlas, sy + 163.0 * s, cn_sz), gota.font.TextStyle.plain(cn_sz, ink_r, ink_g, ink_b, 0.98))
 
-            let lx = sx + 38.0 * s
-            let rx = sx + sw - 38.0 * s
-            let ry0 = sy + 210.0 * s
+            let t_lbl_sz = 15.5 * s
+            let t_val_sz = 25.0 * s
+            let base0 = text_baseline_for_center(atlas, div_y + 27.0 * s, t_val_sz)
             let tbuf = [0u8; 16]
             let tlen = format_time_hundredths(sim.run_time, mut tbuf)
-            let tw_v = gota.font.text_width_bytes(atlas, tbuf, tlen, 25.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, "TIME", lx, ry0 + 4.0 * s, gota.font.TextStyle.plain(16.0 * s, 0.34, 0.30, 0.26, 0.95))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, tbuf, tlen, rx - tw_v, ry0, gota.font.TextStyle.plain(25.0 * s, ink_r, ink_g, ink_b, 0.98))
+            let tw_v = gota.font.text_width_bytes(atlas, tbuf, tlen, t_val_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, "TIME", lx, text_y_from_baseline(atlas, base0, t_lbl_sz), gota.font.TextStyle.plain(t_lbl_sz, 0.34, 0.30, 0.26, 0.95))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, tbuf, tlen, rx - tw_v, text_y_from_baseline(atlas, base0, t_val_sz), gota.font.TextStyle.plain(t_val_sz, ink_r, ink_g, ink_b, 0.98))
 
+            let r_lbl_sz = 14.5 * s
+            let r_val_sz = 16.5 * s
+            let base1 = base0 + 36.0 * s
             let pbuf = [0u8; 16]
             let plen = format_time_hundredths(sim.course.par_sec, mut pbuf)
-            let pw_v = gota.font.text_width_bytes(atlas, pbuf, plen, 17.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, "PAR", lx, ry0 + 44.0 * s, gota.font.TextStyle.plain(15.0 * s, 0.40, 0.36, 0.31, 0.92))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, pbuf, plen, rx - pw_v, ry0 + 42.0 * s, gota.font.TextStyle.plain(17.0 * s, ink_r, ink_g, ink_b, 0.94))
+            let pw_v = gota.font.text_width_bytes(atlas, pbuf, plen, r_val_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, "PAR", lx, text_y_from_baseline(atlas, base1, r_lbl_sz), gota.font.TextStyle.plain(r_lbl_sz, 0.40, 0.36, 0.31, 0.92))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, pbuf, plen, rx - pw_v, text_y_from_baseline(atlas, base1, r_val_sz), gota.font.TextStyle.plain(r_val_sz, ink_r, ink_g, ink_b, 0.94))
 
+            let base2 = base1 + 30.0 * s
             let gbuf = [0u8; 16]
             let glen = format_time_hundredths(sim.course.gold_sec, mut gbuf)
-            let gw_v = gota.font.text_width_bytes(atlas, gbuf, glen, 17.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, "GOLD", lx, ry0 + 74.0 * s, gota.font.TextStyle.plain(15.0 * s, 0.68, 0.50, 0.14, 0.96))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, gbuf, glen, rx - gw_v, ry0 + 72.0 * s, gota.font.TextStyle.plain(17.0 * s, ink_r, ink_g, ink_b, 0.94))
+            let gw_v = gota.font.text_width_bytes(atlas, gbuf, glen, r_val_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, "GOLD", lx, text_y_from_baseline(atlas, base2, r_lbl_sz), gota.font.TextStyle.plain(r_lbl_sz, 0.68, 0.50, 0.14, 0.96))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, gbuf, glen, rx - gw_v, text_y_from_baseline(atlas, base2, r_val_sz), gota.font.TextStyle.plain(r_val_sz, ink_r, ink_g, ink_b, 0.94))
 
+            let base3 = base2 + 30.0 * s
             let bbuf = [0u8; 16]
             let blen = format_bonus(sim.total_time_bonus, mut bbuf)
-            let bw_v = gota.font.text_width_bytes(atlas, bbuf, blen, 17.0 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, "TIME BONUS", lx, ry0 + 104.0 * s, gota.font.TextStyle.plain(15.0 * s, 0.40, 0.36, 0.31, 0.92))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, bbuf, blen, rx - bw_v, ry0 + 102.0 * s, gota.font.TextStyle.plain(17.0 * s, ink_r, ink_g, ink_b, 0.94))
+            let bw_v = gota.font.text_width_bytes(atlas, bbuf, blen, r_val_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, "TIME BONUS", lx, text_y_from_baseline(atlas, base3, r_lbl_sz), gota.font.TextStyle.plain(r_lbl_sz, 0.40, 0.36, 0.31, 0.92))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, bbuf, blen, rx - bw_v, text_y_from_baseline(atlas, base3, r_val_sz), gota.font.TextStyle.plain(r_val_sz, ink_r, ink_g, ink_b, 0.94))
 
+            let last_base = base3
             if sim.has_pb_delta {
+                let base4 = base3 + 30.0 * s
+                last_base = base4
                 let dbuf = [0u8; 16]
                 let dlen = format_signed_delta(sim.pb_delta_sec, mut dbuf)
-                let dw_v = gota.font.text_width_bytes(atlas, dbuf, dlen, 17.0 * s)
+                let dw_v = gota.font.text_width_bytes(atlas, dbuf, dlen, r_val_sz)
                 let (dr, dg, db): (f32, f32, f32) = if sim.pb_delta_sec <= 0.0 { (red_r, red_g, red_b) } else { (0.42, 0.37, 0.32) }
-                q += gota.font.emit_text(atlas, mut w, mut data, "PB DELTA", lx, ry0 + 134.0 * s, gota.font.TextStyle.plain(15.0 * s, 0.40, 0.36, 0.31, 0.92))
-                q += gota.font.emit_text_bytes(atlas, mut w, mut data, dbuf, dlen, rx - dw_v, ry0 + 132.0 * s, gota.font.TextStyle.plain(17.0 * s, dr, dg, db, 0.96))
+                q += gota.font.emit_text(atlas, mut w, mut data, "PB DELTA", lx, text_y_from_baseline(atlas, base4, r_lbl_sz), gota.font.TextStyle.plain(r_lbl_sz, 0.40, 0.36, 0.31, 0.92))
+                q += gota.font.emit_text_bytes(atlas, mut w, mut data, dbuf, dlen, rx - dw_v, text_y_from_baseline(atlas, base4, r_val_sz), gota.font.TextStyle.plain(r_val_sz, dr, dg, db, 0.96))
             }
 
             if sim.new_personal_best {
                 let pb = "NEW PERSONAL BEST!"
-                let pbw = gota.font.text_width_str(atlas, pb, 15.5 * s)
-                q += gota.font.emit_text(atlas, mut w, mut data, pb, cx - pbw * 0.5, sy + sh - 196.0 * s, gota.font.TextStyle.plain(15.5 * s, red_r, red_g, red_b, 0.98))
+                let pb_sz = 15.0 * s
+                let pbw = gota.font.text_width_str(atlas, pb, pb_sz)
+                let pb_cy = (last_base + b1y) * 0.5
+                q += gota.font.emit_text(atlas, mut w, mut data, pb, cx - pbw * 0.5, text_y_centered(atlas, pb_cy, pb_sz), gota.font.TextStyle.plain(pb_sz, red_r, red_g, red_b, 0.98))
             }
 
-            let next_lbl = "[ENTER]  NEXT COURSE"
-            let nlw = gota.font.text_width_str(atlas, next_lbl, 14.8 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, next_lbl, b1x + (b1w - nlw) * 0.5, b1y + b1_lift + 14.5 * s, gota.font.TextStyle.plain(14.8 * s, 0.98, 0.95, 0.90, 0.98))
+            let next_lbl = "[ENTER] NEXT COURSE"
+            let b1_sz = 14.5 * s
+            let nlw = gota.font.text_width_str(atlas, next_lbl, b1_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, next_lbl, b1x + (b1w - nlw) * 0.5, text_y_centered(atlas, b1y + b1_lift + b1h * 0.504, b1_sz), gota.font.TextStyle.plain(b1_sz, 0.98, 0.95, 0.90, 0.98))
 
-            let ghost_lbl = "[G]  RACE GHOST"
-            let glw = gota.font.text_width_str(atlas, ghost_lbl, 14.8 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, ghost_lbl, b2x + (b2w - glw) * 0.5, b2y + b2_lift + 14.5 * s, gota.font.TextStyle.plain(14.8 * s, red_r, red_g, red_b, 0.96))
+            let ghost_lbl = "[G] RACE GHOST"
+            let glw = gota.font.text_width_str(atlas, ghost_lbl, b1_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, ghost_lbl, b2x + (b2w - glw) * 0.5, text_y_centered(atlas, b2y + b2_lift + b2h * 0.5, b1_sz), gota.font.TextStyle.plain(b1_sz, red_r, red_g, red_b, 0.96))
 
+            let sm_sz = 13.5 * s
             let retry_lbl = "[R] RETRY"
-            let rlw = gota.font.text_width_str(atlas, retry_lbl, 13.8 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, retry_lbl, b3x + (b3w - rlw) * 0.5, b3y + b3_lift + 15.0 * s, gota.font.TextStyle.plain(13.8 * s, ink_r, ink_g, ink_b, 0.95))
+            let rlw = gota.font.text_width_str(atlas, retry_lbl, sm_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, retry_lbl, b3x + (b3w - rlw) * 0.5, text_y_centered(atlas, b3y + b3_lift + b3h * 0.5, sm_sz), gota.font.TextStyle.plain(sm_sz, ink_r, ink_g, ink_b, 0.95))
 
             let desk_lbl = "[ESC] DESK"
-            let dlw = gota.font.text_width_str(atlas, desk_lbl, 13.8 * s)
-            q += gota.font.emit_text(atlas, mut w, mut data, desk_lbl, b4x + (b4w - dlw) * 0.5, b4y + b4_lift + 15.0 * s, gota.font.TextStyle.plain(13.8 * s, ink_r, ink_g, ink_b, 0.95))
+            let dlw = gota.font.text_width_str(atlas, desk_lbl, sm_sz)
+            q += gota.font.emit_text(atlas, mut w, mut data, desk_lbl, b4x + (b4w - dlw) * 0.5, text_y_centered(atlas, b4y + b4_lift + b4h * 0.5, sm_sz), gota.font.TextStyle.plain(sm_sz, ink_r, ink_g, ink_b, 0.95))
 
             w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, txt_off)
         }
@@ -686,39 +808,59 @@ pub fn render_ui(
             let speed = sim.body.vel.len()
             emit_speed_wind_streaks(mut w, mut cmd, mut data, fw, fh, speed, time_sec, s)
 
-            let gem_x = 34.0 * s
-            let gem_y = 24.0 * s
-            let gem_w = 172.0 * s
-            let gem_h = 72.0 * s
+            let (gem_x, gem_y, gem_w, gem_h) = hud_gem_slip_rect(fh)
 
             let tm_w = 212.0 * s
-            let tm_h = 76.0 * s
+            let tm_h = 72.0 * s
             let tm_x = (fw - tm_w) * 0.5
-            let tm_y = 2.0 * s
+            let tm_y = 6.0 * s
+            let tm_vis_bot = tm_y + tm_h - 4.0 * s
 
             let cname = shudama.sim.course_name(sim.course_id)
-            let cnw = gota.font.text_width_str(atlas, cname, 13.5 * s)
-            let info_w = gota.math.maxf(cnw + 46.0 * s, 250.0 * s)
-            let info_h = 56.0 * s
-            let info_x = fw - info_w - 18.0 * s
-            let info_y = 14.0 * s
+            let cname_sz = 14.0 * s
+            let sub_sz = 9.6 * s
+            let sub_k = if muted { "ESC DESK | R RETRY | G GHOST | M UNMUTE" } else { "ESC DESK | R RETRY | G GHOST | M MUTE" }
+            let cnw = gota.font.text_width_str(atlas, cname, cname_sz)
+            let skw = gota.font.text_width_str(atlas, sub_k, sub_sz)
+            let info_w = gota.math.maxf(cnw, skw) + 48.0 * s
+            let info_h = gem_h
+            let info_x = fw - info_w - 22.0 * s
+            let info_y = gem_y
 
             let frac = gota.math.clampf(speed / 24.0, 0.0, 1.0)
             let sb_w = 312.0 * s
             let sb_h = 72.0 * s
-            let sb_x = 20.0 * s
-            let sb_y = fh - sb_h - 18.0 * s
+            let sb_x = 22.0 * s
+            let sb_y = fh - sb_h - 20.0 * s
             let inner_x = sb_x + sb_w * 0.116
             let inner_w = sb_w * 0.744
             let inner_y = sb_y + sb_h * 0.348
             let inner_h = sb_h * 0.272
 
-            let st_sz = 104.0 * s
-            let st_x = fw - st_sz - 24.0 * s
-            let st_y = fh - st_sz - 36.0 * s
+            let st_sz = 100.0 * s
+            let st_x = fw - st_sz - 22.0 * s
+            let st_y = fh - st_sz - 50.0 * s
+            let st_cx = st_x + st_sz * 0.5
+            let pill_h = 20.0 * s
+            let pill_cy = fh - 42.0 * s
+            let dur_outer_h = 8.0 * s
+            let dur_cy = fh - 24.0 * s
 
             let ui_off = w.data_len.to_u32()
             let ui_cnt: u32 = 0
+
+            let has_pause_badge = sim.bonus_time_left > 0.0
+            let has_ghost_badge = !has_pause_badge && sim.ghost_enabled && sim.pb_ghost.count >= 2
+            let badge_y = tm_vis_bot + 8.0 * s
+            let pause_h = 28.0 * s
+            let ghost_h = 24.0 * s
+            let sub_badge_bot = if has_pause_badge {
+                badge_y + pause_h
+            } else if has_ghost_badge {
+                badge_y + ghost_h
+            } else {
+                tm_vis_bot
+            }
 
             let show_missing_gems = (sim.mode() is .Playing) && sim.missing_gems_timer > 0.0 && sim.gems_collected < sim.course.gem_count
             let mg_buf = [0u8; 48]
@@ -727,12 +869,12 @@ pub fn render_ui(
             } else {
                 0
             }
-            let mg_fsz = 16.0 * s
+            let mg_fsz = 15.5 * s
             let mg_tw = if show_missing_gems { gota.font.text_width_bytes(atlas, mg_buf, mg_len, mg_fsz) } else { 0.0 }
-            let mg_w = mg_tw + 74.0 * s
+            let mg_w = mg_tw + 72.0 * s
             let mg_h = 44.0 * s
             let mg_x = (fw - mg_w) * 0.5
-            let mg_y = tm_y + tm_h + 36.0 * s
+            let mg_y = sub_badge_bot + 8.0 * s
             let mg_fade = gota.math.clampf(sim.missing_gems_timer / 0.40, 0.0, 1.0)
             let mg_pulse = 0.92 + 0.08 * gota.math.sinf(time_sec * 10.0)
 
@@ -742,23 +884,23 @@ pub fn render_ui(
             ui_cnt += push_shadow_sprite(mut w, mut data, tm_x, tm_y, tm_w, tm_h, 0.390625, 0.171875, 0.765625, 0.3125, 3.0 * s, 5.0 * s, 0.24)
             if w.push_ui_sprite(mut data, tm_x, tm_y, tm_w, tm_h, 0.390625, 0.171875, 0.765625, 0.3125, 1.0, 1.0, 1.0, 0.99) { ui_cnt += 1 }
 
+            if has_pause_badge {
+                let btag = "TIME FOLD PAUSE"
+                let bw_t = gota.font.text_width_str(atlas, btag, 11.5 * s) + 36.0 * s
+                if w.push_ui_sprite(mut data, tm_x + (tm_w - bw_t) * 0.5, badge_y, bw_t, pause_h, 0.390625, 0.328125, 0.765625, 0.4375, 1.0, 1.0, 1.0, 0.96) { ui_cnt += 1 }
+            } else if has_ghost_badge {
+                let gtag = "RACING PB GHOST [G]"
+                let gw_t = gota.font.text_width_str(atlas, gtag, 10.8 * s) + 32.0 * s
+                if w.push_ui_quad_rot(mut data, tm_x + tm_w * 0.5, badge_y + ghost_h * 0.5, gw_t, ghost_h, 0.0, 0.10, 0.10, 0.12, 0.78) { ui_cnt += 1 }
+            }
+
             if show_missing_gems {
                 ui_cnt += push_shadow_sprite(mut w, mut data, mg_x, mg_y, mg_w, mg_h, 0.390625, 0.328125, 0.765625, 0.4375, 4.0 * s, 6.0 * s, 0.30 * mg_fade)
                 if w.push_ui_sprite(mut data, mg_x, mg_y, mg_w, mg_h, 0.390625, 0.328125, 0.765625, 0.4375, mg_pulse, mg_pulse, mg_pulse, 0.98 * mg_fade) { ui_cnt += 1 }
             }
 
-            if sim.bonus_time_left > 0.0 {
-                let btag = "TIME FOLD PAUSE"
-                let bw_t = gota.font.text_width_str(atlas, btag, 11.5 * s) + 34.0 * s
-                if w.push_ui_sprite(mut data, tm_x + (tm_w - bw_t) * 0.5, tm_y + tm_h + 2.0 * s, bw_t, 26.0 * s, 0.390625, 0.328125, 0.765625, 0.4375, 1.0, 1.0, 1.0, 0.96) { ui_cnt += 1 }
-            } else if sim.ghost_enabled && sim.pb_ghost.count >= 2 {
-                let gtag = "RACING PB GHOST [G]"
-                let gw_t = gota.font.text_width_str(atlas, gtag, 10.5 * s) + 28.0 * s
-                if w.push_ui_quad_rot(mut data, tm_x + tm_w * 0.5, tm_y + tm_h + 13.0 * s, gw_t, 20.0 * s, 0.0, 0.10, 0.10, 0.12, 0.74) { ui_cnt += 1 }
-            }
-
             ui_cnt += push_shadow_sprite(mut w, mut data, info_x, info_y, info_w, info_h, 0.390625, 0.171875, 0.765625, 0.3125, 3.0 * s, 4.0 * s, 0.18)
-            if w.push_ui_sprite(mut data, info_x, info_y, info_w, info_h, 0.390625, 0.171875, 0.765625, 0.3125, 1.0, 1.0, 1.0, 0.92) { ui_cnt += 1 }
+            if w.push_ui_sprite(mut data, info_x, info_y, info_w, info_h, 0.390625, 0.171875, 0.765625, 0.3125, 1.0, 1.0, 1.0, 0.94) { ui_cnt += 1 }
 
             if w.push_ui_quad_rot(mut data, inner_x + inner_w * 0.5, inner_y + inner_h * 0.5, inner_w, inner_h, 0.0, 0.07, 0.065, 0.075, 0.96) { ui_cnt += 1 }
             if frac > 0.01 {
@@ -787,7 +929,7 @@ pub fn render_ui(
                 sim.held_powerup()
             }
             let (iu0, iv0, iu1, iv1) = powerup_icon_uv(display_item)
-            let ipad = 15.0 * s
+            let ipad = 14.5 * s
             let isz = st_sz - ipad * 2.0
             let icon_alpha: f32 = if display_item is .None { 0.20 } else { 0.98 }
             if w.push_ui_sprite(mut data, st_x + ipad, st_y + ipad, isz, isz, iu0, iv0, iu1, iv1, 1.0, 1.0, 1.0, icon_alpha) { ui_cnt += 1 }
@@ -805,23 +947,22 @@ pub fn render_ui(
                     .None => "EMPTY"
                 }
             }
-            let lsz = 11.2 * s
+            let lsz = 11.0 * s
             let lw = gota.font.text_width_str(atlas, lbl, lsz)
-            let pill_w = gota.math.maxf(lw + 18.0 * s, 72.0 * s)
-            if w.push_ui_quad_rot(mut data, st_x + st_sz * 0.5, st_y + st_sz + 10.0 * s, pill_w, 16.0 * s, 0.0, 0.95, 0.92, 0.86, 0.78) { ui_cnt += 1 }
+            let pill_w = gota.math.maxf(lw + 22.0 * s, 86.0 * s)
+            if w.push_ui_quad_rot(mut data, st_cx, pill_cy, pill_w, pill_h, 0.0, 0.95, 0.92, 0.86, 0.84) { ui_cnt += 1 }
 
             if sim.crane_timer > 0.0 || sim.shield_timer > 0.0 {
-                let dur_x = st_x + 8.0 * s
-                let dur_y = st_y + st_sz + 21.0 * s
-                let dur_w = st_sz - 16.0 * s
-                let dur_h = 5.5 * s
-                if w.push_ui_quad_rot(mut data, dur_x + dur_w * 0.5, dur_y + dur_h * 0.5, dur_w + 3.0 * s, dur_h + 3.0 * s, 0.0, 0.08, 0.08, 0.09, 0.90) { ui_cnt += 1 }
+                let dur_inner_w = pill_w - 3.0 * s
+                let dur_inner_h = dur_outer_h - 3.0 * s
+                let dur_x = st_cx - dur_inner_w * 0.5
+                if w.push_ui_quad_rot(mut data, st_cx, dur_cy, pill_w, dur_outer_h, 0.0, 0.08, 0.08, 0.09, 0.92) { ui_cnt += 1 }
                 if sim.crane_timer > 0.0 {
                     let df = gota.math.clampf(sim.crane_timer / shudama.sim.CRANE_DURATION_SEC, 0.0, 1.0)
-                    if w.push_ui_quad_rot(mut data, dur_x + dur_w * df * 0.5, dur_y + dur_h * 0.5, dur_w * df, dur_h, 0.0, 0.85, 0.66, 0.22, 0.98) { ui_cnt += 1 }
+                    if w.push_ui_quad_rot(mut data, dur_x + dur_inner_w * df * 0.5, dur_cy, dur_inner_w * df, dur_inner_h, 0.0, 0.85, 0.66, 0.22, 0.98) { ui_cnt += 1 }
                 } else {
                     let df = gota.math.clampf(sim.shield_timer / shudama.sim.SHIELD_DURATION_SEC, 0.0, 1.0)
-                    if w.push_ui_quad_rot(mut data, dur_x + dur_w * df * 0.5, dur_y + dur_h * 0.5, dur_w * df, dur_h, 0.0, red_r, red_g, red_b, 0.98) { ui_cnt += 1 }
+                    if w.push_ui_quad_rot(mut data, dur_x + dur_inner_w * df * 0.5, dur_cy, dur_inner_w * df, dur_inner_h, 0.0, red_r, red_g, red_b, 0.98) { ui_cnt += 1 }
                 }
             }
 
@@ -830,38 +971,44 @@ pub fn render_ui(
             let txt_off = w.data_len.to_u32()
             let q: u32 = 0
 
+            let (drop_x, _, _) = hud_gem_drop_layout(atlas, sim.gems_collected, sim.course.gem_count, fh)
+            let gem_num_sz = 36.0 * s
+            let gem_tot_sz = 24.0 * s
+            let gem_base_y = text_baseline_for_center(atlas, gem_y + gem_h * 0.503, gem_num_sz)
             let cbuf = [0u8; 8]
             let clen = push_digits(mut cbuf, 0, sim.gems_collected, 1)
-            let cw_num = gota.font.text_width_bytes(atlas, cbuf, clen, 38.0 * s)
+            let cw_num = gota.font.text_width_bytes(atlas, cbuf, clen, gem_num_sz)
             let sbuf = [0u8; 12]
             let slen = format_slash_total(sim.course.gem_count, mut sbuf)
+            let gem_txt_x = drop_x + 13.0 * s + 14.0 * s
             let (gr, gg, gb): (f32, f32, f32) = if show_missing_gems { (red_r, red_g, red_b) } else { (ink_r, ink_g, ink_b) }
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, cbuf, clen, gem_x + 56.0 * s, gem_y + 18.0 * s, gota.font.TextStyle.plain(38.0 * s, gr, gg, gb, 0.98))
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, sbuf, slen, gem_x + 62.0 * s + cw_num, gem_y + 27.0 * s, gota.font.TextStyle.plain(26.0 * s, 0.34, 0.32, 0.29, 0.86))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, cbuf, clen, gem_txt_x, text_y_from_baseline(atlas, gem_base_y, gem_num_sz), gota.font.TextStyle.plain(gem_num_sz, gr, gg, gb, 0.98))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, sbuf, slen, gem_txt_x + cw_num + 5.0 * s, text_y_from_baseline(atlas, gem_base_y, gem_tot_sz), gota.font.TextStyle.plain(gem_tot_sz, 0.34, 0.32, 0.29, 0.86))
 
             if show_missing_gems {
-                q += gota.font.emit_text_bytes(atlas, mut w, mut data, mg_buf, mg_len, mg_x + (mg_w - mg_tw) * 0.5, mg_y + 13.5 * s, gota.font.TextStyle.plain(mg_fsz, 0.98, 0.95, 0.90, 0.99 * mg_fade))
+                q += gota.font.emit_text_bytes(atlas, mut w, mut data, mg_buf, mg_len, mg_x + (mg_w - mg_tw) * 0.5, text_y_centered(atlas, mg_y + mg_h * 0.504, mg_fsz), gota.font.TextStyle.plain(mg_fsz, 0.98, 0.95, 0.90, 0.99 * mg_fade))
             }
 
             let tbuf = [0u8; 16]
             let tlen = format_time_tenths(sim.run_time, mut tbuf)
-            let tw_t = gota.font.text_width_bytes(atlas, tbuf, tlen, 34.0 * s)
+            let tm_sz = 34.0 * s
+            let tw_t = gota.font.text_width_bytes(atlas, tbuf, tlen, tm_sz)
             let (tr, tg, tb): (f32, f32, f32) = if sim.bonus_time_left > 0.0 { (red_r, red_g, red_b) } else { (ink_r, ink_g, ink_b) }
-            q += gota.font.emit_text_bytes(atlas, mut w, mut data, tbuf, tlen, tm_x + (tm_w - tw_t) * 0.5, tm_y + 22.0 * s, gota.font.TextStyle.plain(34.0 * s, tr, tg, tb, 0.98))
+            q += gota.font.emit_text_bytes(atlas, mut w, mut data, tbuf, tlen, tm_x + (tm_w - tw_t) * 0.5, text_y_centered(atlas, tm_y + tm_h * 0.5, tm_sz), gota.font.TextStyle.plain(tm_sz, tr, tg, tb, 0.98))
 
-            if sim.bonus_time_left > 0.0 {
+            if has_pause_badge {
                 let btag = "TIME FOLD PAUSE"
                 let bw_t = gota.font.text_width_str(atlas, btag, 11.5 * s)
-                q += gota.font.emit_text(atlas, mut w, mut data, btag, tm_x + (tm_w - bw_t) * 0.5, tm_y + tm_h + 9.0 * s, gota.font.TextStyle.plain(11.5 * s, 0.98, 0.95, 0.90, 0.98))
-            } else if sim.ghost_enabled && sim.pb_ghost.count >= 2 {
+                q += gota.font.emit_text(atlas, mut w, mut data, btag, tm_x + (tm_w - bw_t) * 0.5, text_y_centered(atlas, badge_y + pause_h * 0.504, 11.5 * s), gota.font.TextStyle.plain(11.5 * s, 0.98, 0.95, 0.90, 0.98))
+            } else if has_ghost_badge {
                 let gtag = "RACING PB GHOST [G]"
-                let gw_t = gota.font.text_width_str(atlas, gtag, 10.5 * s)
-                q += gota.font.emit_text(atlas, mut w, mut data, gtag, tm_x + (tm_w - gw_t) * 0.5, tm_y + tm_h + 8.0 * s, gota.font.TextStyle.plain(10.5 * s, 0.96, 0.92, 0.85, 0.95))
+                let gw_t = gota.font.text_width_str(atlas, gtag, 10.8 * s)
+                q += gota.font.emit_text(atlas, mut w, mut data, gtag, tm_x + (tm_w - gw_t) * 0.5, text_y_centered(atlas, badge_y + ghost_h * 0.5, 10.8 * s), gota.font.TextStyle.plain(10.8 * s, 0.96, 0.92, 0.85, 0.96))
             }
 
-            q += gota.font.emit_text(atlas, mut w, mut data, cname, info_x + 20.0 * s, info_y + 13.0 * s, gota.font.TextStyle.plain(13.5 * s, ink_r, ink_g, ink_b, 0.94))
-            let sub_k = if muted { "ESC DESK . R RETRY . G GHOST . M UNMUTE" } else { "ESC DESK . R RETRY . G GHOST . M MUTE" }
-            q += gota.font.emit_text(atlas, mut w, mut data, sub_k, info_x + 20.0 * s, info_y + 33.0 * s, gota.font.TextStyle.plain(9.2 * s, 0.42, 0.37, 0.32, 0.88))
+            let info_cx = info_x + info_w * 0.5
+            q += gota.font.emit_text(atlas, mut w, mut data, cname, info_cx - cnw * 0.5, text_y_centered(atlas, info_y + 24.0 * s, cname_sz), gota.font.TextStyle.plain(cname_sz, ink_r, ink_g, ink_b, 0.96))
+            q += gota.font.emit_text(atlas, mut w, mut data, sub_k, info_cx - skw * 0.5, text_y_centered(atlas, info_y + 44.0 * s, sub_sz), gota.font.TextStyle.plain(sub_sz, 0.42, 0.37, 0.32, 0.90))
 
             let lbl_style = gota.font.TextStyle.plain(
                 lsz,
@@ -870,7 +1017,7 @@ pub fn render_ui(
                 if display_item is .None { 0.35 } else { ink_b },
                 0.96,
             )
-            q += gota.font.emit_text(atlas, mut w, mut data, lbl, st_x + (st_sz - lw) * 0.5, st_y + st_sz + 4.5 * s, lbl_style)
+            q += gota.font.emit_text(atlas, mut w, mut data, lbl, st_cx - lw * 0.5, text_y_centered(atlas, pill_cy, lsz), lbl_style)
 
             w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, txt_off)
 

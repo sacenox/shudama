@@ -471,6 +471,7 @@ pub fn render_world_scene(
 }
 
 pub fn render_ui_3d_overlays(
+    atlas: gota.font.FontAtlas,
     mut w: gota.render.CmdWriter,
     mut cmd: [u32],
     mut data: [f32],
@@ -489,10 +490,9 @@ pub fn render_ui_3d_overlays(
 
     match sim.mode() {
         .CourseDesk => {
-            let hdr_y = 43.0 * s
-            let dsc = 56.0 * s
+            let (drop_x, drop_y, dsc) = desk_header_drop_layout(atlas, fw, fh)
             let drop_m = gota.math.mat4_compose_trs(
-                gota.math.vec3(fw * 0.5 + 94.0 * s, fh - hdr_y, 0.0),
+                gota.math.vec3(drop_x, fh - drop_y, 0.0),
                 gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 1.1),
                 gota.math.vec3(dsc, dsc, dsc),
             )
@@ -504,10 +504,7 @@ pub fn render_ui_3d_overlays(
             for cid in 0u32..shudama.sim.COURSE_COUNT {
                 let rec = sim.records[cid.to_u64()]
                 if rec.medal < shudama.sim.MEDAL_FINISHED { continue }
-                let (cx, cy, cw, ch) = desk_card_rect(fw, fh, cid)
-                let lift = desk_card_lift(sim.selected_card == cid, s)
-                let mx = cx + cw - 38.0 * s
-                let my = cy + ch - 42.0 * s + lift
+                let (mx, my, sc) = desk_card_seal_layout(fw, fh, cid, sim.selected_card == cid)
                 let aid = if rec.medal == shudama.sim.MEDAL_GOLD {
                     shudama.sim.ASSET_PROP_MEDAL_GOLD
                 } else {
@@ -515,7 +512,6 @@ pub fn render_ui_3d_overlays(
                 }
                 let q_y = gota.math.quat_axis_angle(0.0, 1.0, 0.0, 0.24 * gota.math.sinf(time_sec * 1.5 + cid.to_f32() * 0.8))
                 let q_x = gota.math.quat_axis_angle(1.0, 0.0, 0.0, -0.10)
-                let sc = 54.0 * s
                 let mm = gota.math.mat4_compose_trs(
                     gota.math.vec3(mx, fh - my, 0.0),
                     gota.math.quat_mul(q_y, q_x),
@@ -528,9 +524,7 @@ pub fn render_ui_3d_overlays(
             }
         }
         .Finish => {
-            let (_, sy, _, _) = medal_slip_rect(fw, fh)
-            let cx = fw * 0.5
-            let my = sy + 72.0 * s
+            let (cx, my, sc) = medal_slip_seal_layout(fw, fh)
             let aid = if sim.last_medal == shudama.sim.MEDAL_GOLD {
                 shudama.sim.ASSET_PROP_MEDAL_GOLD
             } else {
@@ -538,7 +532,6 @@ pub fn render_ui_3d_overlays(
             }
             let q_y = gota.math.quat_axis_angle(0.0, 1.0, 0.0, 0.28 * gota.math.sinf(time_sec * 1.4))
             let q_x = gota.math.quat_axis_angle(1.0, 0.0, 0.0, -0.12)
-            let sc = 104.0 * s
             let mm = gota.math.mat4_compose_trs(
                 gota.math.vec3(cx, fh - my, 0.0),
                 gota.math.quat_mul(q_y, q_x),
@@ -550,13 +543,13 @@ pub fn render_ui_3d_overlays(
             )
         }
         _ => {
+            let (drop_x, drop_y, gsc) = hud_gem_drop_layout(atlas, sim.gems_collected, sim.course.gem_count, fh)
             let gem_q = gota.math.quat_mul(
                 gota.math.quat_axis_angle(0.0, 1.0, 0.0, time_sec * 1.3),
                 gota.math.quat_axis_angle(1.0, 0.0, 0.0, -0.12),
             )
-            let gsc = 108.0 * s
             let gem_m = gota.math.mat4_compose_trs(
-                gota.math.vec3(46.0 * s, fh - 58.0 * s, 0.0),
+                gota.math.vec3(drop_x, fh - drop_y, 0.0),
                 gem_q,
                 gota.math.vec3(gsc, gsc, gsc),
             )

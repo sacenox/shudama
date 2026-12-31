@@ -719,7 +719,7 @@ pub fn State.step(
     }
 
     shudama.view.render_ui(FONT_ATLAS, mut w, mut cmd, mut data, s.sim, fw, fh, s.audio.muted, s.finish_hover, s.elapsed)
-    shudama.view.render_ui_3d_overlays(mut w, mut cmd, mut data, s.sim, fw, fh, s.elapsed)
+    shudama.view.render_ui_3d_overlays(FONT_ATLAS, mut w, mut cmd, mut data, s.sim, fw, fh, s.elapsed)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut s.audio)
     let _ = w.emit_loop_bank(mut cmd, mut data, s.loops)
     w.cmd_len.to_u32()
