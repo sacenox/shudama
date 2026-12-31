@@ -59,12 +59,25 @@ function keyMods(e) {
   return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
 }
 
+function normalizeTextures(textures) {
+  if (!textures) return [];
+  if (Array.isArray(textures)) return textures;
+  if (typeof textures === 'object') {
+    return Object.entries(textures).map(([key, val]) => {
+      const id = Number(key);
+      return typeof val === 'string' ? { id, url: val } : { id, ...val };
+    });
+  }
+  return [];
+}
+
 export async function bootGame(config) {
   const {
     wasmUrl,
     ffiPrefix = 'game',
     manifestUrl = null,
     fontUrl = null,
+    textures = null,
     audioCues = [],
     audioOptions = {},
     shaders = {},
@@ -181,43 +194,86 @@ export async function bootGame(config) {
     let gpu = createGpuShell(gl, canvas, audio, shaders);
     let contextLost = false;
 
+    const textureEntries = normalizeTextures(textures);
+
     async function loadAllAssets(targetGpu) {
+      const tasks = [];
       if (fontUrl) {
-        const fontResp = await fetch(fontUrl);
-        if (!fontResp.ok) throw new Error(`Loading ${fontUrl} failed (${fontResp.status}).`);
-        const fontBitmap = await createImageBitmap(await fontResp.blob(), {
-          imageOrientation: 'none',
-          colorSpaceConversion: 'none',
-        });
-        targetGpu.setTextureImage(0, fontBitmap, 3);
-        fontBitmap.close();
+        tasks.push((async () => {
+          const fontResp = await fetch(fontUrl);
+          if (!fontResp.ok) throw new Error(`Loading ${fontUrl} failed (${fontResp.status}).`);
+          const fontBitmap = await createImageBitmap(await fontResp.blob(), {
+            imageOrientation: 'none',
+            colorSpaceConversion: 'none',
+          });
+          targetGpu.setTextureImage(0, fontBitmap, 3);
+          fontBitmap.close();
+        })());
+      }
+      if (textureEntries.length > 0) {
+        tasks.push((async () => {
+          const failures = [];
+          await Promise.all(textureEntries.map(async entry => {
+            try {
+              const id = Number(entry?.id);
+              const url = entry?.url;
+              if (!Number.isInteger(id) || id < 1 || id >= 32) {
+                throw new Error(`Invalid texture id ${entry?.id} (expected integer 1..31).`);
+              }
+              if (typeof url !== 'string' || url.length === 0) {
+                throw new Error(`Texture ${id} requires a non-empty url.`);
+              }
+              const texResp = await fetch(url);
+              if (!texResp.ok) throw new Error(`HTTP ${texResp.status}`);
+              const bitmap = await createImageBitmap(await texResp.blob(), {
+                imageOrientation: 'none',
+                colorSpaceConversion: 'none',
+                premultiplyAlpha: 'none',
+              });
+              targetGpu.setTextureImage(id, bitmap, 2, {
+                filter: entry.filter,
+                wrap: entry.wrap,
+                srgb: entry.srgb,
+              });
+              bitmap.close();
+            } catch (err) {
+              failures.push(`${entry?.url ?? entry?.id}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }));
+          if (failures.length > 0) {
+            throw new Error(`Failed to load ${failures.length} texture(s): ${failures[0]}`);
+          }
+        })());
       }
       if (manifestUrl) {
-        const manifestResp = await fetch(manifestUrl);
-        if (!manifestResp.ok) throw new Error(`Loading ${manifestUrl} failed (${manifestResp.status}).`);
-        const manifest = await manifestResp.json();
-        const failures = [];
-        await Promise.all(manifest.map(async entry => {
-          try {
-            const loadOpts = typeof assetOptions === 'function'
-              ? assetOptions(entry)
-              : { doubleSided: entry.doubleSided ?? false };
-            const asset = await loadGlb(
-              gl,
-              entry.path,
-              targetGpu.fallbacks,
-              targetGpu.instanceVbo,
-              loadOpts,
-            );
-            targetGpu.setAsset(entry.id, asset);
-          } catch (err) {
-            failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);
+        tasks.push((async () => {
+          const manifestResp = await fetch(manifestUrl);
+          if (!manifestResp.ok) throw new Error(`Loading ${manifestUrl} failed (${manifestResp.status}).`);
+          const manifest = await manifestResp.json();
+          const failures = [];
+          await Promise.all(manifest.map(async entry => {
+            try {
+              const loadOpts = typeof assetOptions === 'function'
+                ? assetOptions(entry)
+                : { doubleSided: entry.doubleSided ?? false };
+              const asset = await loadGlb(
+                gl,
+                entry.path,
+                targetGpu.fallbacks,
+                targetGpu.instanceVbo,
+                loadOpts,
+              );
+              targetGpu.setAsset(entry.id, asset);
+            } catch (err) {
+              failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }));
+          if (failures.length > 0) {
+            throw new Error(`Failed to load ${failures.length} asset(s): ${failures[0]}`);
           }
-        }));
-        if (failures.length > 0) {
-          throw new Error(`Failed to load ${failures.length} asset(s): ${failures[0]}`);
-        }
+        })());
       }
+      await Promise.all(tasks);
     }
 
     await loadAllAssets(gpu);
@@ -233,7 +289,10 @@ export async function bootGame(config) {
         gpu = createGpuShell(gl, canvas, audio, shaders);
         await loadAllAssets(gpu);
         fnResetGpu?.(statePtr);
-        if (window[globalName]) window[globalName].assetsLoaded = gpu.getAssetCount();
+        if (window[globalName]) {
+          window[globalName].assetsLoaded = gpu.getAssetCount();
+          window[globalName].texturesLoaded = gpu.getTextureCount();
+        }
         contextLost = false;
         clearProblem();
       } catch (err) {
@@ -388,6 +447,7 @@ export async function bootGame(config) {
     const api = {
       ready: true,
       assetsLoaded: gpu.getAssetCount(),
+      texturesLoaded: gpu.getTextureCount(),
       audioStats: () => audio.stats(),
       key(code, mods = 0, down = 1, repeat = 0) {
         fnInputKey?.(statePtr, code >>> 0, mods >>> 0, down ? 1 : 0, repeat ? 1 : 0);
