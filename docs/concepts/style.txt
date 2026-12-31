@@ -1,0 +1,30 @@
+Rubric Fold — Shudama (朱玉) Art Direction & Style Spec
+
+Core Aesthetic:
+- Bright, sunlit aerial 3D rolling-marble courses folded from heavy cotton origami paper suspended over soft slate-cream clouds and distant mountain mist.
+- Crisp folded planar facets, sumi-ink brushed track borders and calligraphic impact streaks, warm tactile paper grain, and glossy arterial-red sealing wax (with sparse gold wax seals) as the unmistakable hero color.
+- Instant gameplay readability at high rolling speed: bright bone-cream courses pop against cool-warm atmospheric sky depth, while the crimson marble, blood-drop gems, hazards, and speed pads telegraph silhouettes and trajectories at a glance.
+
+Strict Hex Palette:
+- Cotton Paper (Course & Cards): #f2eadc to #e2d6c0 (warm bone-cream folded stock, visible fiber tooth, crisp creased facets, folded deckle edges)
+- Paper Shadow & Fold Crease:    #c9baa0 to #a8987e (baked valley-fold occlusion, stepped underside laminations, underside card depth)
+- Sumi Ink (Borders & FX):       #121214 to #242428 (stark matte black track trim, dry-brush speed smears, ink-slick ice pools, typography, urchin core)
+- Atmospheric Sky & Mist:        #e8e6de to #c8cfd4 (soft slate-cream daylight sky, layered cloud sea below tracks, gentle aerial perspective)
+- Arterial Sealing Wax (Hero):   #b8141c to #e3262e, specular highlight #ff5a52 (hero marble with stamped seal rim, wax blood-drop gems, torii finish gate, chevron speed pads, spring bellows trim, hanko gravity stamps, confetti flecks)
+- Gold Wax Seal (Sparse Medal):  #d4a238 to #e8be5a (gold origami-crane medal seals, personal-best course stamps, rare finish accents only)
+- Drafting Desk Wood (Menus):    #dcc7a8 to #c4a67f (warm natural light wood backdrop reserved strictly for the Origami Course Select Desk)
+
+Material & Sculpting Rules (Non-Negotiable):
+1. Pure origami paper, sumi ink, and sealing wax only: zero dark subterranean void, zero sterile white medical lab, zero plastic neon or sci-fi glow. Every track piece, bumper, bridge, loop, and island reads as folded heavy cotton stock or layered card.
+2. Crisp faceted origami geometry + high-res baked PBR maps: model sharp crease folds, laminated paper edges, and folded underside tabs with clean UVs and baked >= 512x512 albedo, normal, roughness, and fold-crease AO + subtle cotton paper grain maps. Never use low-res box-UV noise or blobby smoothed primitives.
+3. Glossy sealing-wax hero contrast: the player marble carries high clearcoat/low roughness arterial-red wax with a raised circular stamped seal depression and subtle wax lip; rolling and impacts shed matte sumi-ink brush splatters and crisp crimson paper flecks.
+4. Tactile diegetic props & powerups (per Plate 2):
+   - Modular Track Kit: Straight & banked curves with ink borders, accordion red-and-ink Paper Spring Bumpers, crimson Speed-Boost Chevron Pads, circular red Hanko Gravity-Flip Seals, folded Sliding Paper Platforms, crimson Torii Finish Gate & Ink Start circle.
+   - Collectibles & Surfaces: Floating glossy Wax Blood-Drop Gems, crimson-capped Time-Fold Hourglasses, glossy pooling black Ink-Slick / Ice tiles.
+   - Powerups & Hazards: Origami Crane (Gyrocopter), spiral Paper Spring (Super Jump), swirling Ink-Brush Flare (Super Speed), matte-ink & crimson Wax-Shield Ring (Shock Absorber), Fold-Down Trapdoor Flap, and spiky Origami Sea-Urchin Bomb.
+5. Paper-slip & hanko-stamp UI (per Plate 3): zero glossy glassmorphism or HTML overlays. Render HUD counters as folded bone-cream paper slips (wax gem tally top-left, timer top-center), stamped red hanko READY / SET / GO banner, sumi-ink brushstroke speed bar bottom-left, perforated postage-stamp powerup slot bottom-right, Course Select cards pinned on a warm wood desk, and deckle-edged Course Complete Medal Slips stamped with gold/crimson crane wax seals.
+
+Reference Plates in docs/concepts/:
+- 01-gameplay.jpg       Primary gameplay view: folded ribbon track, vertical origami loop, torii finish gate, sealing-wax marble, ink streaks, blood-drop gems, and paper-slip HUD
+- 02-props-powerups.jpg Modular origami track kit, sealing-wax hero marble, collectibles, surfaces, powerups, and hazards
+- 03-hud-menus.jpg      Gameplay HUD detail, stamped READY/SET/GO hanko, Origami Course Select Desk, and Course Complete Medal Slip

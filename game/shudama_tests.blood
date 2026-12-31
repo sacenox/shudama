@@ -1,0 +1,27 @@
+namespace shudama
+
+priv fn near(a: f32, b: f32) -> bool {
+    gota.math.absf(a - b) < 0.0005
+}
+
+test "fixed 120hz accumulator steps marble position and rotation" {
+    let s = default_state()
+    s.vel = gota.math.vec3(2.4, 0.0, 0.0)
+    s.omega = gota.math.vec3(0.0, 0.0, -12.0)
+
+    let stepped = s.step(1.0 / 60.0, 1280, 720)
+    assert stepped == 2
+    assert s.ticks == 2
+    assert near(s.pos.x, 0.04)
+    assert near(s.pos.y, MARBLE_RADIUS)
+    assert s.rot.z < 0.0
+}
+
+test "input key toggles movement and jump mask cleanly" {
+    let s = default_state()
+    s.handle_key(87, 1)
+    s.handle_key(32, 1)
+    assert s.input_mask == 17
+    s.handle_key(87, 0)
+    assert s.input_mask == 16
+}

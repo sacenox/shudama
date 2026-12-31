@@ -1,0 +1,5 @@
+build/
+.blood/
+web/shudama.wasm
+*.blend1
+.DS_Store

@@ -1,0 +1,9 @@
+Package {
+    name: "shudama"
+    src: "."
+    entry: "shudama"
+    caps: []
+    test_caps: [.Fs]
+    ffi: Ffi { symbols: ["shudama_*"] }
+    deps: [Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.2.0", path: "pkg/math" } }]
+}

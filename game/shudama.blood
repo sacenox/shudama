@@ -1,0 +1,139 @@
+namespace shudama
+
+pub const FIXED_DT: f32 = 1.0 / 120.0
+pub const MARBLE_RADIUS: f32 = 0.2
+pub const MAX_FRAME_DT: f32 = 0.1
+
+@repr(C)
+pub struct State {
+    pub pos: gota.math.Vec3
+    pub vel: gota.math.Vec3
+    pub omega: gota.math.Vec3
+    pub rot: gota.math.Quat
+    pub up: gota.math.Vec3
+    pub accum: f32
+    pub elapsed: f32
+    pub ticks: u32
+    pub input_mask: u32
+    pub width: u32
+    pub height: u32
+}
+
+pub fn default_state() -> State {
+    State {
+        pos: gota.math.vec3(0.0, MARBLE_RADIUS, 0.0)
+        vel: gota.math.ZERO
+        omega: gota.math.ZERO
+        rot: gota.math.NO_TURN
+        up: gota.math.vec3(0.0, 1.0, 0.0)
+        accum: 0.0
+        elapsed: 0.0
+        ticks: 0
+        input_mask: 0
+        width: 1280
+        height: 720
+    }
+}
+
+pub fn State.init(mut s: State) {
+    s.pos = gota.math.vec3(0.0, MARBLE_RADIUS, 0.0)
+    s.vel = gota.math.ZERO
+    s.omega = gota.math.ZERO
+    s.rot = gota.math.NO_TURN
+    s.up = gota.math.vec3(0.0, 1.0, 0.0)
+    s.accum = 0.0
+    s.elapsed = 0.0
+    s.ticks = 0
+    s.input_mask = 0
+    s.width = 1280
+    s.height = 720
+}
+
+pub fn State.step_fixed(mut s: State) {
+    s.pos.x += s.vel.x * FIXED_DT
+    s.pos.y += s.vel.y * FIXED_DT
+    s.pos.z += s.vel.z * FIXED_DT
+
+    let speed = gota.math.sqrtf(
+        s.omega.x * s.omega.x + s.omega.y * s.omega.y + s.omega.z * s.omega.z,
+    )
+    if speed > 0.0001 {
+        let inv = 1.0 / speed
+        let dq = gota.math.quat_axis_angle(
+            s.omega.x * inv,
+            s.omega.y * inv,
+            s.omega.z * inv,
+            speed * FIXED_DT,
+        )
+        s.rot = gota.math.quat_mul(dq, s.rot)
+    }
+
+    s.elapsed += FIXED_DT
+    s.ticks += 1
+}
+
+pub fn State.step(mut s: State, dt: f32, width: u32, height: u32) -> u32 {
+    s.width = width
+    s.height = height
+    let clamped = gota.math.clampf(dt, 0.0, MAX_FRAME_DT)
+    s.accum += clamped
+    let stepped: u32 = 0
+    while s.accum >= FIXED_DT {
+        s.step_fixed()
+        s.accum -= FIXED_DT
+        stepped += 1
+    }
+    stepped
+}
+
+pub fn State.handle_key(mut s: State, key_code: u32, down: u32) {
+    let bit: u32 = if key_code == 87 || key_code == 256 {
+        1
+    } else if key_code == 83 || key_code == 257 {
+        2
+    } else if key_code == 65 || key_code == 258 {
+        4
+    } else if key_code == 68 || key_code == 259 {
+        8
+    } else if key_code == 32 {
+        16
+    } else {
+        0
+    }
+    if bit == 0 { return }
+    if down != 0 {
+        s.input_mask = s.input_mask | bit
+    } else {
+        s.input_mask = s.input_mask & (0xFFFFFFFFu32 ^ bit)
+    }
+}
+
+@export("shudama_state_bytes")
+pub fn state_bytes() -> u32 {
+    std.mem.size_of<State>().to_u32()
+}
+
+@export("shudama_init")
+pub fn init(mut s: State) {
+    s.init()
+}
+
+@export("shudama_input_key")
+pub fn input_key(mut s: State, key_code: u32, _mods: u32, down: u32, _repeat: u32) {
+    s.handle_key(key_code, down)
+}
+
+@export("shudama_input_pointer")
+pub fn input_pointer(
+    mut _s: State,
+    _kind: u32,
+    _x: f32,
+    _y: f32,
+    _button: u32,
+    _wheel: f32,
+) {}
+
+@export("shudama_step")
+pub fn step(mut s: State, dt: f32, width: u32, height: u32) -> u32 {
+    s.step(dt, width, height)
+}

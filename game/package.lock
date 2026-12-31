@@ -1,0 +1,13 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "gota.math"
+      url: "https://github.com/sacenox/gota.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.2.0"
+      commit: "1c1c2f8e780d7efe9c351d4ac414f4223280f964"
+      hash: "blake3:a9ae4d1e65e3fa8fa05b0c9a6545565e05aa5470a0ea1a92b6f0ff612194a3fb"
+      path: "pkg/math"
+    }
+  ]
+}
