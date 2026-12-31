@@ -1,0 +1,240 @@
+use baku;
+
+fn medal_edge(phi: f32) -> f32 {
+    let w = 0.55f32 * std.f32.sin(9.0f32 * phi + 0.3f32) + 0.3f32 * std.f32.sin(14.0f32 * phi + 1.1f32) + 0.15f32 * std.f32.sin(23.0f32 * phi + 2.0f32)
+    0.462f32 + 0.026f32 * w
+}
+
+fn ease01(a: f32, b: f32, x: f32) -> f32 {
+    smooth01((x - a) / (b - a))
+}
+
+fn medal_front(rho: f32, phi: f32) -> f32 {
+    let edge = medal_edge(phi)
+    let shoulder = edge - 0.03f32
+    let ripple = 0.004f32 * std.f32.sin(31.0f32 * phi + 0.7f32) + 0.003f32 * std.f32.sin(47.0f32 * phi)
+    if rho <= 0.27f32 {
+        0.032f32
+    } else if rho <= 0.31f32 {
+        0.032f32 + 0.038f32 * ease01(0.27, 0.31, rho)
+    } else if rho <= 0.34f32 {
+        0.07f32
+    } else if rho <= 0.37f32 {
+        0.07f32 - 0.012f32 * ease01(0.34, 0.37, rho)
+    } else if rho <= shoulder {
+        let t = (rho - 0.37f32) / (shoulder - 0.37f32)
+        0.058f32 - 0.016f32 * t * t + ripple * std.f32.sin(3.14159265f32 * t)
+    } else {
+        let s = clamp01((rho - shoulder) / 0.03f32)
+        0.042f32 * std.f32.sqrt(1.0f32 - s * s)
+    }
+}
+
+pub struct MedalRings {
+    pub rho: Vec<f32>
+    pub h: Vec<f32>
+    pub back: Vec<bool>
+}
+
+fn push_fixed(mut m: MedalRings, n: u64, rho: f32, back: bool, hb: f32) {
+    for j in 0u64..n {
+        let phi = tau() * j.to_f32() / n.to_f32()
+        m.rho.push(rho)
+        m.h.push(if back { hb } else { medal_front(rho, phi) })
+        m.back.push(back)
+    }
+}
+
+fn push_rim(mut m: MedalRings, n: u64, t: f32, s: f32, back: bool, hb: f32, inset: f32) {
+    for j in 0u64..n {
+        let phi = tau() * j.to_f32() / n.to_f32()
+        let edge = medal_edge(phi)
+        let shoulder = edge - 0.03f32
+        let rho = if back { edge - inset } else if s > 0.0f32 { shoulder + 0.03f32 * s } else { 0.37f32 + (shoulder - 0.37f32) * t }
+        m.rho.push(rho)
+        m.h.push(if back { hb } else { medal_front(rho, phi) })
+        m.back.push(back)
+    }
+}
+
+fn medal_uv(rho: f32, phi: f32, back: bool) -> [f32; 2] {
+    if back {
+        let k = 0.12f32 / 0.48f32
+        [0.865f32 + k * rho * std.f32.cos(phi), 0.5f32 + k * rho * std.f32.sin(phi)]
+    } else {
+        let k = 0.355f32 / 0.48f32
+        [0.37f32 + k * rho * std.f32.cos(phi), 0.5f32 + k * rho * std.f32.sin(phi)]
+    }
+}
+
+fn medal_mesh(s: baku.Scene, name: str, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let n = 96u64
+    let m = MedalRings { rho: [], h: [], back: [] }
+    let inner: [f32] = [0.0, 0.07, 0.14, 0.2, 0.25, 0.27, 0.285, 0.30, 0.31, 0.325, 0.34, 0.355, 0.37]
+    for r in inner { push_fixed(mut m, n, r, false, 0.0) }
+    let ts: [f32] = [0.25, 0.5, 0.75, 1.0]
+    for t in ts { push_rim(mut m, n, t, 0.0, false, 0.0, 0.0) }
+    let ss: [f32] = [0.45, 0.8, 1.0]
+    for sv in ss { push_rim(mut m, n, 1.0, sv, false, 0.0, 0.0) }
+    push_rim(mut m, n, 0.0, 0.0, true, -0.03, 0.01)
+    push_rim(mut m, n, 0.0, 0.0, true, -0.055, 0.03)
+    push_rim(mut m, n, 0.0, 0.0, true, -0.07, 0.065)
+    let backs: [f32] = [0.3, 0.2, 0.1, 0.0]
+    for r in backs { push_fixed(mut m, n, r, true, -0.07) }
+    let nr = m.rho.len() / n
+    let xyz: Vec<f32> = []
+    for k in 0u64..nr {
+        for j in 0u64..n {
+            let v = k * n + j
+            let phi = tau() * j.to_f32() / n.to_f32()
+            xyz.push(m.rho[v] * std.f32.cos(phi))
+            xyz.push(-m.h[v])
+            xyz.push(m.rho[v] * std.f32.sin(phi))
+        }
+    }
+    let idx: Vec<u32> = []
+    let uvs: Vec<f32> = []
+    for k in 0u64..(nr - 1u64) {
+        let back = m.back[(k + 1u64) * n]
+        for j in 0u64..n {
+            let j2 = (j + 1u64) % n
+            let corners: [u64] = [k * n + j, k * n + j2, (k + 1u64) * n + j2, k * n + j, (k + 1u64) * n + j2, (k + 1u64) * n + j]
+            let cj: [u64] = [j, j + 1u64, j + 1u64, j, j + 1u64, j]
+            for c in 0u64..6u64 {
+                let v = corners[c]
+                idx.push(v.to_u32())
+                let uv = medal_uv(m.rho[v], tau() * cj[c].to_f32() / n.to_f32(), back)
+                uvs.push(uv[0])
+                uvs.push(uv[1])
+            }
+        }
+    }
+    let o = s.mesh(name, xyz, idx)?.uv(uvs)?.merge_by_distance(0.00001)?
+    let _ = o.recalc_normals(false)?
+    let _ = o.smooth(55.0)?
+    o.mat(mat)?
+}
+
+fn in_tri2(px: f32, py: f32, t: [f32], o: u64) -> bool {
+    let d1 = (t[o + 2u64] - t[o]) * (py - t[o + 1u64]) - (t[o + 3u64] - t[o + 1u64]) * (px - t[o])
+    let d2 = (t[o + 4u64] - t[o + 2u64]) * (py - t[o + 3u64]) - (t[o + 5u64] - t[o + 3u64]) * (px - t[o + 2u64])
+    let d3 = (t[o] - t[o + 4u64]) * (py - t[o + 5u64]) - (t[o + 1u64] - t[o + 5u64]) * (px - t[o + 4u64])
+    (d1 >= 0.0f32 && d2 >= 0.0f32 && d3 >= 0.0f32) || (d1 <= 0.0f32 && d2 <= 0.0f32 && d3 <= 0.0f32)
+}
+
+fn emblem_stamp(s: baku.Scene, name: str, tris: [f32], folds: [f32], kiku: bool, cavity: f32) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(1024u64, -0.30, -0.30, 0.30, 0.30)
+    let px = 0.6f32 / st.n.to_f32()
+    let nt = tris.len() / 6u64
+    for j in 0u64..st.n {
+        let v = st.v1 - (j.to_f32() + 0.5f32) * px
+        for i in 0u64..st.n {
+            let u = st.u0 + (i.to_f32() + 0.5f32) * px
+            let rho = std.f32.sqrt(u * u + v * v)
+            let h = 0.0f32
+            for t in 0u64..nt {
+                if in_tri2(u, v, tris, t * 6u64) { h = 1.0f32 }
+            }
+            if kiku {
+                let psi = std.f32.atan2(v, u)
+                let tip = 0.245f32 * (0.82f32 + 0.18f32 * std.f32.sqrt(std.f32.abs(std.f32.cos(8.0f32 * psi))))
+                let sector = tau() / 16.0f32
+                let local = psi / sector - std.f32.floor(psi / sector) - 0.5f32
+                let lat = rho * std.f32.abs(std.f32.sin((0.5f32 - std.f32.abs(local)) * sector))
+                let petal = clamp01((tip - rho) / px + 0.5f32) * clamp01((lat - 0.004f32) / px + 0.5f32) * clamp01((rho - 0.135f32) / px + 0.5f32)
+                h = std.f32.max(h, petal)
+            }
+            for f in 0u64..(folds.len() / 4u64) {
+                let d = seg_dist(u, v, folds[f * 4u64], folds[f * 4u64 + 1u64], folds[f * 4u64 + 2u64], folds[f * 4u64 + 3u64])
+                if h > 0.5f32 && d[0] < 0.0045f32 { h = 0.55f32 }
+            }
+            let k = j * st.n + i
+            st.g[k] = h
+            let dish = clamp01((0.272f32 - rho) / px + 0.5f32)
+            st.r[k] = cavity * dish * (1.0f32 - std.f32.min(h, 1.0f32))
+        }
+    }
+    stamp_image(s, st, name)?
+}
+
+fn crane_tris() -> Vec<f32> {
+    [
+        -0.13, -0.03, 0.0, -0.11, 0.15, -0.03,
+        -0.13, -0.03, 0.15, -0.03, 0.0, 0.03,
+        -0.06, 0.0, 0.09, 0.0, 0.05, 0.265,
+        -0.125, -0.03, -0.05, -0.075, -0.25, 0.20,
+        -0.25, 0.20, -0.205, 0.215, -0.32, 0.12,
+        0.06, -0.075, 0.145, -0.03, 0.29, 0.20,
+    ]
+}
+
+fn crane_folds() -> Vec<f32> {
+    [0.015, 0.0, 0.05, 0.265, -0.13, -0.03, 0.15, -0.03, 0.0, -0.11, 0.0, 0.03, -0.09, -0.05, -0.25, 0.20, 0.10, -0.05, 0.29, 0.20]
+}
+
+fn drop_tris() -> Vec<f32> {
+    let pts: Vec<f32> = []
+    let half = 12u64
+    for k in 0u64..(half + 1u64) {
+        let a = 3.14159265f32 * k.to_f32() / half.to_f32()
+        pts.push(0.10f32 * std.f32.sin(a) * std.f32.pow(std.f32.sin(0.5f32 * a), 1.2f32))
+        pts.push(0.105f32 * std.f32.cos(a) - 0.01f32)
+    }
+    for k in 1u64..half {
+        let a = 3.14159265f32 * (half - k).to_f32() / half.to_f32()
+        pts.push(-0.10f32 * std.f32.sin(a) * std.f32.pow(std.f32.sin(0.5f32 * a), 1.2f32))
+        pts.push(0.105f32 * std.f32.cos(a) - 0.01f32)
+    }
+    let n = pts.len() / 2u64
+    let out: Vec<f32> = []
+    for k in 0u64..n {
+        let k2 = (k + 1u64) % n
+        out.push(0.0)
+        out.push(-0.04)
+        out.push(pts[k * 2u64])
+        out.push(pts[k * 2u64 + 1u64])
+        out.push(pts[k2 * 2u64])
+        out.push(pts[k2 * 2u64 + 1u64])
+    }
+    out
+}
+
+fn face_overlay(img: baku.Image) -> Overlay {
+    Overlay { img, au: 0u32, av: 2u32, u0: -0.30, v0: -0.30, u1: 0.30, v1: 0.30, face_axis: 1u32, face_min: -2.0, face_max: -0.2 }
+}
+
+pub fn build_medal_gold(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let img = emblem_stamp(s, "MedalCrane", crane_tris(), crane_folds(), false, 0.5)?
+    let gold = make_mat(s, FoldSpec {
+        ink_col: baku.srgb(0.33, 0.20, 0.045),
+        rough_min: 0.22,
+        rough_max: 0.30,
+        ink_rough: 0.34,
+        relief: 1.0,
+        bump_dist: 0.002,
+        ao_dist: 0.05,
+        crumple_scale: 14.0,
+        crumple: 0.25,
+        overlays: [face_overlay(img)],
+        ..gold_spec("MedalGold")
+    })?
+    let root = medal_mesh(s, "MedalGold", gold.mat)?
+    finish_piece(s, root, [gold], "prop-medal-gold", true)?
+}
+
+pub fn build_medal_crimson(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let img = emblem_stamp(s, "MedalKiku", drop_tris(), [], true, 0.75)?
+    let wax = make_mat(s, FoldSpec {
+        base_col: baku.srgb(0.784, 0.141, 0.114),
+        var_col: baku.srgb(0.70, 0.11, 0.09),
+        cavity_col: baku.srgb(0.561, 0.075, 0.063),
+        ink_col: baku.srgb(0.561, 0.075, 0.063),
+        relief: 1.0,
+        bump_dist: 0.002,
+        ao_dist: 0.05,
+        overlays: [face_overlay(img)],
+        ..wax_spec("MedalCrimson")
+    })?
+    let root = medal_mesh(s, "MedalCrimson", wax.mat)?
+    finish_piece(s, root, [wax], "prop-medal-crimson", true)?
+}

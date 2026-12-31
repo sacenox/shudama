@@ -1,0 +1,78 @@
+use baku;
+
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+fn tri9(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> Vec<f32> {
+    [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]
+}
+
+pub fn build_speed(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let ivory = make_mat(s, FoldSpec { base_col: baku.srgb(0.955, 0.93, 0.88), edge_strength: 0.9, crumple: 0.3, ..paper_spec("SpeedIvory") })?
+    let red = make_mat(s, FoldSpec { edge_strength: 0.85, crumple: 0.3, ..vermilion_spec("SpeedVermilion") })?
+    let nose = [0.0f32, 0.36f32, 0.0f32]
+    let back = [0.0f32, -0.36f32, 0.0f32]
+    let keel = [0.0f32, -0.24f32, -0.12f32]
+    let root = plate(s, "Speed", tri9(nose, keel, back), 0.014, ivory.mat)?
+    let parts: Vec<baku.Obj> = []
+    let sides: [f32] = [-1.0, 1.0]
+    for sd in sides {
+        let tip = [0.2265f32 * sd, -0.30f32, 0.112f32]
+        let notch = [0.11f32 * sd, -0.36f32, 0.056f32]
+        parts.push(plate(s, "Wing", tri9(nose, tip, back), 0.008, ivory.mat)?)
+        parts.push(plate(s, "Trail", tri9(back, tip, notch), 0.008, ivory.mat)?)
+        let inner = lerp3(lerp3(nose, tip, 0.86), back, 0.12)
+        parts.push(plate(s, "Leading", tri9(nose, tip, inner), 0.016, red.mat)?)
+        let fin = [0.05f32 * sd, -0.30f32, -0.07f32]
+        parts.push(plate(s, "Fin", tri9([0.0, -0.10, -0.035], fin, [0.0, -0.33, -0.06]), 0.01, red.mat)?)
+    }
+    let _ = join_all(root, parts)?
+    recenter(root)?
+    finish_piece(s, root, [ivory, red], "prop-speed", false)?
+}
+
+fn petal(s: baku.Scene, name: str, a: f32, up: f32, split: bool, left: baku.Mat, right: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let half = 0.30f32
+    let b = [0.05f32 * std.f32.cos(a), 0.05f32 * std.f32.sin(a), -half * up]
+    let t = [0.30f32 * std.f32.cos(a), 0.30f32 * std.f32.sin(a), -0.02f32 * up]
+    let w = 0.30f32
+    let l = [0.215f32 * std.f32.cos(a - w), 0.215f32 * std.f32.sin(a - w), -0.17f32 * up]
+    let r = [0.215f32 * std.f32.cos(a + w), 0.215f32 * std.f32.sin(a + w), -0.17f32 * up]
+    let out: Vec<baku.Obj> = []
+    out.push(plate(s, name, tri9(b, l, t), 0.01, left)?)
+    out.push(plate(s, name, tri9(b, t, r), 0.01, if split { right } else { left })?)
+    out
+}
+
+pub fn build_shield(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let ivory = make_mat(s, FoldSpec { base_col: baku.srgb(0.955, 0.93, 0.88), edge_strength: 0.9, crumple: 0.3, ..paper_spec("ShieldIvory") })?
+    let red = make_mat(s, FoldSpec { edge_strength: 0.85, crumple: 0.3, ..vermilion_spec("ShieldVermilion") })?
+    let wax = make_mat(s, FoldSpec { edge_strength: 0.0, ..wax_spec("ShieldWax") })?
+    let ring_pts: Vec<f32> = []
+    for k in 0u64..14u64 {
+        let a = tau() * k.to_f32() / 14.0f32
+        ring_pts.push(0.29f32 + 0.045f32 * std.f32.cos(a))
+        ring_pts.push(0.045f32 * std.f32.sin(a))
+    }
+    let root = s.lathe("Shield", ring_pts, 48u32, true)?.smooth(70.0)?.mat(wax.mat)?
+    let parts: Vec<baku.Obj> = [lathe_loft(s, "Core", sphere_profile(0.11, 12u64), 24u64, 0.0, 70.0, wax.mat)?]
+    for k in 0u64..8u64 {
+        let a = tau() * k.to_f32() / 8.0f32
+        for p in petal(s, "PetalLow", a, 1.0, false, ivory.mat, ivory.mat)? { parts.push(p) }
+        for p in petal(s, "PetalHigh", a + 0.3926991f32, -1.0, true, ivory.mat, red.mat)? { parts.push(p) }
+    }
+    let _ = join_all(root, parts)?
+    recenter(root)?
+    finish_piece(s, root, [ivory, red, wax], "prop-shield", false)?
+}
+
+fn sphere_profile(r: f32, n: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for k in 0u64..(n + 1u64) {
+        let t = 3.14159265f32 * k.to_f32() / n.to_f32()
+        out.push(if k == 0u64 || k == n { 0.0f32 } else { r * std.f32.sin(t) })
+        out.push(-r * std.f32.cos(t))
+    }
+    out
+}

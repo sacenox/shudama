@@ -19,6 +19,20 @@ pub fn build_piece(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.B
         build_spring(s)?
     } else if piece == "prop-hourglass" {
         build_hourglass(s)?
+    } else if piece == "prop-medal-gold" {
+        build_medal_gold(s)?
+    } else if piece == "prop-medal-crimson" {
+        build_medal_crimson(s)?
+    } else if piece == "prop-trapdoor" {
+        build_trapdoor(s)?
+    } else if piece == "prop-mine" {
+        build_mine(s)?
+    } else if piece == "prop-ink-slick" {
+        build_ink_slick(s)?
+    } else if piece == "prop-speed" {
+        build_speed(s)?
+    } else if piece == "prop-shield" {
+        build_shield(s)?
     } else {
         let _ = s.object("UNKNOWN_PIECE_${piece}")?
     }
@@ -41,8 +55,20 @@ pub fn expect_for(piece: str) -> Expect {
         Expect { min: [-0.4263, -0.206, -0.37], max: [0.4263, 0.206, 0.37], tol: 0.002 }
     } else if piece == "prop-spring" {
         Expect { min: [-0.2, -0.26, -0.2], max: [0.2, 0.26, 0.2], tol: 0.002 }
-    } else {
+    } else if piece == "prop-hourglass" {
         Expect { min: [-0.17, -0.28, -0.1473], max: [0.17, 0.28, 0.1473], tol: 0.002 }
+    } else if piece == "prop-medal-gold" || piece == "prop-medal-crimson" {
+        Expect { min: [-0.4671, -0.4685, -0.07], max: [0.4777, 0.4703, 0.07], tol: 0.002 }
+    } else if piece == "prop-trapdoor" {
+        Expect { min: [-1.0, -0.18, 0.0], max: [1.0, 0.0, 2.0], tol: 0.002 }
+    } else if piece == "prop-mine" {
+        Expect { min: [-0.3935, 0.0, -0.3743], max: [0.3935, 0.88, 0.3743], tol: 0.002 }
+    } else if piece == "prop-ink-slick" {
+        Expect { min: [-1.8, 0.0, -1.8], max: [1.8, 0.025, 1.8], tol: 0.002 }
+    } else if piece == "prop-speed" {
+        Expect { min: [-0.23, -0.12, -0.36], max: [0.23, 0.12, 0.36], tol: 0.002 }
+    } else {
+        Expect { min: [-0.335, -0.303, -0.335], max: [0.335, 0.303, 0.335], tol: 0.002 }
     }
 }
 
@@ -63,18 +89,36 @@ fn props_stage(s: baku.Scene, glb: bool) needs { baku.Baku } fails { baku.BaErro
     place(s, glb, "prop-hourglass", 1.6, -1.5, 0.5, 0.4)?
     let marble = if glb { "web/models/marble.glb" } else { "build/art/marble.blend" }
     import_piece(s, marble, 3.0, 0.3, 0.24, 1.05, 0.35)?
+    gate3_stage(s, glb)?
     studio(s, -0.001, 400.0, 0.0)?
     let _ = s.shot(baku.Shot { frame: 0u32, name: "PropsWide", camera: baku.camera(32.0).at(0.4, -8.4, 4.4).look_at(0.0, 0.7, 0.9) })?
     let _ = s.shot(baku.Shot { frame: 1u32, name: "PickupsClose", camera: baku.camera(50.0).at(0.0, -4.4, 1.35).look_at(0.0, -1.5, 0.5) })?
     let _ = s.shot(baku.Shot { frame: 2u32, name: "PadsClose", camera: baku.camera(40.0).at(-1.2, -3.0, 3.2).look_at(-1.0, 0.4, 0.1) })?
 }
 
+fn gate3_stage(s: baku.Scene, glb: bool) needs { baku.Baku } fails { baku.BaError } {
+    let cx = 14.0f32
+    import_piece(s, "web/models/track-straight.glb", cx - 3.2f32, 1.6, 0.0, 0.0, 0.0)?
+    place(s, glb, "prop-ink-slick", cx - 3.2f32, 1.6, 0.0, 0.0)?
+    import_piece(s, if glb { "web/models/prop-trapdoor.glb" } else { "build/art/prop-trapdoor.blend" }, cx + 2.6f32, 3.0, 0.18, -0.28, 0.0)?
+    place(s, glb, "prop-mine", cx - 0.2f32, 1.7, 0.0, 0.2)?
+    place(s, glb, "prop-medal-gold", cx - 1.05f32, -0.9, 0.48, 0.0)?
+    place(s, glb, "prop-medal-crimson", cx + 0.05f32, -0.9, 0.48, 0.0)?
+    place(s, glb, "prop-speed", cx + 1.25f32, -0.9, 0.45, 0.6)?
+    place(s, glb, "prop-shield", cx + 2.4f32, -0.9, 0.45, 0.0)?
+    let _ = s.shot(baku.Shot { frame: 3u32, name: "Gate3Wide", camera: baku.camera(32.0).at(cx, -8.6, 4.2).look_at(cx - 0.1f32, 0.9, 0.55) })?
+    let _ = s.shot(baku.Shot { frame: 4u32, name: "Gate3Pickups", camera: baku.camera(40.0).at(cx + 0.67f32, -6.0, 1.8).look_at(cx + 0.67f32, -0.9, 0.42) })?
+    let _ = s.shot(baku.Shot { frame: 5u32, name: "Gate3Hazards", camera: baku.camera(30.0).at(cx - 0.2f32, -3.6, 5.2).look_at(cx - 0.2f32, 2.1, 0.15) })?
+}
+
 pub fn render_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
     props_stage(s, false)?
     let _ = s.contact_sheet(film(1600u32, 900u32, 128u32), "build/props-cycles-hero.png", baku.ContactSheet { frames: [0u32, 1u32], columns: 1 })?
+    let _ = s.contact_sheet(film(1600u32, 900u32, 128u32), "build/props-gate3-cycles-hero.png", baku.ContactSheet { frames: [3u32, 4u32, 5u32], columns: 1 })?
 }
 
 pub fn render_game(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
     props_stage(s, true)?
     let _ = s.contact_sheet(film(1600u32, 900u32, 64u32), "build/props-game-glb.png", baku.ContactSheet { frames: [0u32, 1u32, 2u32], columns: 1 })?
+    let _ = s.contact_sheet(film(1600u32, 900u32, 64u32), "build/props-gate3-game-glb.png", baku.ContactSheet { frames: [3u32, 4u32, 5u32], columns: 1 })?
 }
