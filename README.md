@@ -2,6 +2,8 @@
 
 > *"Crimson Marble / Vermilion Orb"* — a 3D origami & sealing-wax rolling-marble physics platformer built with **Blood** (`wasm32`) and **[Gota](https://github.com/sacenox/gota)**.
 
+**Play Live:** [https://shudama.xonecas.io](https://shudama.xonecas.io)
+
 ![Shudama — Rubric Fold Concept](docs/concepts/01-gameplay.jpg)
 
 ## Overview
