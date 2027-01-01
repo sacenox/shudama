@@ -90,7 +90,7 @@ pub fn load_ghost_from_dir(dir: str, mut state: shudama.State, course_id: u32) -
         let root = std.json.Cursor.new(raw.view_of())
         let time_ms = root.u64_or("timeMs", 0u64)?
         let sample_dt_ms = root.u64_or("sampleDtMs", 50u64)?
-        if sample_dt_ms > 0u64 && sample_dt_ms <= 3600000u64 {
+        if sample_dt_ms > 0u64 && sample_dt_ms <= shudama.sim.MAX_RECORD_MS.to_u64() {
             state.sim.pb_ghost.set_sample_dt(sample_dt_ms.to_f32() / 1000.0f32)
         }
         match root.opt_field("samples")? {

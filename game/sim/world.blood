@@ -913,7 +913,7 @@ pub fn SimWorld.step_tick(
                 w.pb_ghost.copy_from(w.rec_ghost)
                 w.ghost_dirty = true
             }
-            if medal > prev.medal {
+            if run_ms <= MAX_RECORD_MS && medal > prev.medal {
                 w.records[idx].medal = medal
                 w.records_dirty = true
             }

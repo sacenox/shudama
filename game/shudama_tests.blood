@@ -377,7 +377,9 @@ test "runs beyond the record limit do not store an inconsistent pb ghost" {
     let ev = step_idle(mut sim, fwd)
     assert(ev.finished)
     assert(!sim.ghost_dirty)
+    assert(!sim.records_dirty)
     assert(sim.records[0u64].best_ms == 0u32)
+    assert(sim.records[0u64].medal == shudama.sim.MEDAL_NONE)
 }
 
 test "pb ghost stays monotonic during hourglass time pause" {

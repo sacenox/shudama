@@ -252,7 +252,7 @@ function loadGhostForCourse(blood, statePtr, cid) {
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.samples)) return;
     const arr = parsed.samples;
-    const capacity = (blood.shudama_ghost_capacity?.(statePtr) ?? GHOST_FALLBACK_SAMPLES) >>> 0;
+    const capacity = (blood.shudama_ghost_capacity?.() ?? GHOST_FALLBACK_SAMPLES) >>> 0;
     const limit = Math.min(arr.length, capacity * 7);
     const sampleDtMsRaw = Number(parsed.sampleDtMs);
     const sampleDtMs = Number.isFinite(sampleDtMsRaw) && sampleDtMsRaw > 0 && sampleDtMsRaw <= MAX_RECORD_MS
@@ -294,7 +294,7 @@ function loadGhostForCourse(blood, statePtr, cid) {
 
 function saveGhostForCourse(blood, statePtr, cid) {
   try {
-    const capacity = (blood.shudama_ghost_capacity?.(statePtr) ?? GHOST_FALLBACK_SAMPLES) >>> 0;
+    const capacity = (blood.shudama_ghost_capacity?.() ?? GHOST_FALLBACK_SAMPLES) >>> 0;
     const count = Math.min((blood.shudama_ghost_count?.(statePtr) ?? 0) >>> 0, capacity);
     const timeMs = (blood.shudama_ghost_time_ms?.(statePtr) ?? 0) >>> 0;
     const sampleDtMs = Math.max(1, Math.round((blood.shudama_ghost_sample_dt?.(statePtr) ?? 0.05) * 1000));
@@ -426,7 +426,7 @@ bootGame({
   const canvas = document.getElementById('view');
   if (!canvas) return;
   const lockFromGesture = e => {
-    if (e.type === 'keydown' && (e.code === 'Escape' || e.key === 'Escape' || e.repeat)) return;
+    if (e.type === 'keydown' && (e.ctrlKey || e.altKey || e.metaKey || e.code === 'Escape' || e.key === 'Escape' || e.repeat)) return;
     if (!api.wantsPointerLock?.()) return;
     if (document.pointerLockElement === canvas) return;
     api.requestPointerLock?.();
