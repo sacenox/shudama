@@ -1,8 +1,10 @@
 namespace shudama.sim
 
-pub const GHOST_MAX_SAMPLES: u64 = 3600
+pub const GHOST_MAX_SAMPLES: u64 = 7200
 pub const GHOST_SAMPLE_DT: f32 = 0.05
 pub const GHOST_TICK_STRIDE: u32 = 6
+pub const GHOST_MIN_SAMPLE_DT: f32 = 0.01
+pub const GHOST_MAX_SAMPLE_DT: f32 = 3600.0
 
 @repr(C)
 @derive(Copy)
@@ -18,27 +20,47 @@ pub const EMPTY_GHOST_SAMPLE: GhostSample = GhostSample {
 
 @repr(C)
 pub struct GhostTrack {
-    pub samples: [GhostSample; 3600]
+    pub samples: [GhostSample; 7200]
     pub count: u32
     pub time_ms: u32
+    pub sample_dt: f32
 }
 
 pub fn GhostTrack.empty() -> GhostTrack {
     GhostTrack {
-        samples: [EMPTY_GHOST_SAMPLE; 3600]
+        samples: [EMPTY_GHOST_SAMPLE; 7200]
         count: 0
         time_ms: 0
+        sample_dt: GHOST_SAMPLE_DT
     }
 }
 
 pub fn GhostTrack.clear(mut g: GhostTrack) {
     g.count = 0
     g.time_ms = 0
+    g.sample_dt = GHOST_SAMPLE_DT
+}
+
+pub fn GhostTrack.set_sample_dt(mut g: GhostTrack, dt: f32) {
+    if dt >= GHOST_MIN_SAMPLE_DT && dt <= GHOST_MAX_SAMPLE_DT {
+        g.sample_dt = dt
+    }
+}
+
+priv fn GhostTrack.compact_half(mut g: GhostTrack) {
+    let kept = (g.count + 1u32) / 2u32
+    for i in 0u64..kept.to_u64() {
+        g.samples[i] = g.samples[i * 2u64]
+    }
+    g.count = kept
+    g.sample_dt = g.sample_dt * 2.0
 }
 
 pub fn GhostTrack.push(mut g: GhostTrack, pos: gota.math.Vec3, rot: gota.math.Quat) {
+    if g.count.to_u64() >= GHOST_MAX_SAMPLES {
+        g.compact_half()
+    }
     let idx = g.count.to_u64()
-    if idx >= GHOST_MAX_SAMPLES { return }
     g.samples[idx] = GhostSample { pos, rot }
     g.count += 1
 }
@@ -50,6 +72,7 @@ pub fn GhostTrack.copy_from(mut dst: GhostTrack, src: GhostTrack) {
     }
     dst.count = n.to_u32()
     dst.time_ms = src.time_ms
+    dst.sample_dt = src.sample_dt
 }
 
 pub fn GhostTrack.sample_at(g: GhostTrack, t_sec: f32) -> Option<GhostSample> {
@@ -57,7 +80,12 @@ pub fn GhostTrack.sample_at(g: GhostTrack, t_sec: f32) -> Option<GhostSample> {
     if g.count == 1 || t_sec <= 0.0 {
         return .Some(g.samples[0])
     }
-    let fidx = t_sec / GHOST_SAMPLE_DT
+    let dt = if g.sample_dt >= GHOST_MIN_SAMPLE_DT && g.sample_dt <= GHOST_MAX_SAMPLE_DT {
+        g.sample_dt
+    } else {
+        GHOST_SAMPLE_DT
+    }
+    let fidx = t_sec / dt
     let last = (g.count - 1).to_u64()
     let i0 = gota.math.floorf(fidx).to_u64()
     if i0 >= last {

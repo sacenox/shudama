@@ -16,6 +16,7 @@ pub struct SimWorld {
     pub surfaces: gota.physics.SurfaceTable
     pub body: gota.physics.SphereBody
     pub gravity: gota.physics.GravityFrame
+    pub coyote_timer: f32
     pub clock: gota.physics.FixedClock
     pub kboxes: [gota.physics.KinematicBox; 14]
     pub kbox_count: u32
@@ -43,6 +44,7 @@ pub struct SimWorld {
     pub records_dirty: bool
     pub ghost_enabled: bool
     pub ghost_tick_counter: u32
+    pub ghost_stride: u32
     pub ghost_dirty: bool
     pub rec_ghost: GhostTrack
     pub pb_ghost: GhostTrack
@@ -165,6 +167,7 @@ pub fn SimWorld.init(mut w: SimWorld) {
     w.surfaces = make_surface_table()
     w.body = gota.physics.SphereBody.new(start_center)
     w.gravity = gota.physics.GravityFrame.new(gota.physics.DEFAULT_GRAVITY_MAG)
+    w.coyote_timer = 0.0
     w.clock = gota.physics.FixedClock.new()
     w.kbox_count = 0
     w.oob_bounds = gota.physics.EMPTY_AABB
@@ -193,6 +196,7 @@ pub fn SimWorld.init(mut w: SimWorld) {
     w.records_dirty = false
     w.ghost_enabled = true
     w.ghost_tick_counter = 0
+    w.ghost_stride = GHOST_TICK_STRIDE
     w.ghost_dirty = false
     w.rec_ghost.clear()
     w.pb_ghost.clear()
@@ -222,6 +226,7 @@ pub fn SimWorld.new() -> SimWorld {
         surfaces: make_surface_table()
         body
         gravity: gota.physics.GravityFrame.new(gota.physics.DEFAULT_GRAVITY_MAG)
+        coyote_timer: 0.0
         clock: gota.physics.FixedClock.new()
         kboxes: [dummy; 14]
         kbox_count: 0
@@ -249,6 +254,7 @@ pub fn SimWorld.new() -> SimWorld {
         records_dirty: false
         ghost_enabled: true
         ghost_tick_counter: 0
+        ghost_stride: GHOST_TICK_STRIDE
         ghost_dirty: false
         rec_ghost: GhostTrack.empty()
         pb_ghost: GhostTrack.empty()
@@ -302,6 +308,7 @@ pub fn SimWorld.reset_run(mut w: SimWorld, start_countdown: bool) {
     let start_center = w.course.start_pos.add(gota.math.vec3(0.0, gota.physics.DEFAULT_RADIUS + 0.045, 0.0))
     w.body = gota.physics.SphereBody.new(start_center)
     w.gravity = gota.physics.GravityFrame.new(gota.physics.DEFAULT_GRAVITY_MAG)
+    w.coyote_timer = 0.0
     w.clock.reset()
     w.set_mode(if start_countdown { .Countdown } else { .Playing })
     w.mode_timer = if start_countdown { COUNTDOWN_SEC } else { 0.0 }
@@ -324,13 +331,14 @@ pub fn SimWorld.reset_run(mut w: SimWorld, start_countdown: bool) {
     w.has_pb_delta = false
     w.last_medal = MEDAL_NONE
     w.ghost_tick_counter = 0
+    w.ghost_stride = GHOST_TICK_STRIDE
     w.rec_ghost.clear()
 }
 
 pub fn SimWorld.set_record(mut w: SimWorld, course_id: u32, best_ms: u32, medal: u32) {
     if course_id >= COURSE_COUNT { return }
     if medal > MEDAL_GOLD { return }
-    if best_ms > 3600000 { return }
+    if best_ms > MAX_RECORD_MS { return }
     if medal > MEDAL_NONE && best_ms == 0 { return }
     w.records[course_id.to_u64()] = CourseRecord { best_ms, medal }
 }
@@ -633,9 +641,16 @@ pub fn SimWorld.step_tick(
     }
 
     if w.ghost_tick_counter == 0 {
+        let prev_dt = w.rec_ghost.sample_dt
         w.rec_ghost.push(w.body.pos, w.body.orient)
+        if w.rec_ghost.sample_dt != prev_dt {
+            w.ghost_stride = w.ghost_stride * 2u32
+        }
     }
-    w.ghost_tick_counter = (w.ghost_tick_counter + 1) % GHOST_TICK_STRIDE
+    w.ghost_tick_counter += 1u32
+    if w.ghost_tick_counter >= w.ghost_stride {
+        w.ghost_tick_counter = 0
+    }
 
     if use_powerup {
         match w.held_powerup() {
@@ -706,14 +721,20 @@ pub fn SimWorld.step_tick(
     w.body.friction = gota.physics.DEFAULT_FRICTION
     w.body.gravity_up = w.gravity.up
 
+    if w.body.grounded {
+        w.coyote_timer = gota.input.DEFAULT_COYOTE_SEC
+    } else {
+        w.coyote_timer = gota.math.maxf(0.0, w.coyote_timer - dt)
+    }
     let coyote_jumped = false
-    if jump_pressed && !w.body.grounded {
+    if jump_pressed && !w.body.grounded && w.coyote_timer > 0.0 {
         let jn = if w.body.last_contact_normal.dot(w.gravity.up) > 0.2 {
             w.body.last_contact_normal.normalize_or(w.gravity.up)
         } else {
             w.gravity.up
         }
         w.body.set_velocity_in_dir(jn, w.body.jump_impulse, true)
+        w.coyote_timer = 0.0
         coyote_jumped = true
         ev.jumped = true
         ev.event_pos = w.body.pos
@@ -722,7 +743,7 @@ pub fn SimWorld.step_tick(
 
     let s_in = gota.physics.SphereInput {
         move_dir
-        jump: jump_pressed && !coyote_jumped
+        jump: jump_pressed && !coyote_jumped && (w.body.grounded || w.coyote_timer > 0.0)
         boost_dir: gota.math.ZERO
     }
     let res = gota.physics.step_sphere_slices(
@@ -742,6 +763,7 @@ pub fn SimWorld.step_tick(
     }
 
     if res.jumped {
+        w.coyote_timer = 0.0
         ev.jumped = true
         ev.event_pos = w.body.pos
         ev.event_normal = w.body.last_contact_normal
@@ -881,7 +903,7 @@ pub fn SimWorld.step_tick(
                 w.has_pb_delta = false
                 w.pb_delta_sec = 0.0
             }
-            let is_pb = prev.best_ms == 0 || run_ms < prev.best_ms
+            let is_pb = run_ms <= MAX_RECORD_MS && (prev.best_ms == 0 || run_ms < prev.best_ms)
             w.new_personal_best = is_pb
             if is_pb {
                 w.records[idx].best_ms = run_ms

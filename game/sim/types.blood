@@ -46,6 +46,7 @@ pub const CUE_SPEED: u32 = 19
 pub const CUE_SHIELD: u32 = 20
 
 pub const COURSE_COUNT: u32 = 8
+pub const MAX_RECORD_MS: u32 = 3600000
 pub const MAX_TILES: u64 = 72
 pub const MAX_PLATFORMS: u64 = 6
 pub const MAX_TRAPDOORS: u64 = 8

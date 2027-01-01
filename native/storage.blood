@@ -1,8 +1,5 @@
 namespace shudama_native
 
-priv const MAX_GHOST_SAMPLES: u32 = 3600
-priv const MAX_GHOST_FLOATS: u64 = 3600 * 7
-
 pub fn resolve_state_dir() -> str needs { std.sys.Env } {
     let is_win = match std.os.target() {
         .Windows => true
@@ -54,7 +51,7 @@ pub fn load_records_from_dir(dir: str, mut state: shudama.State) -> bool needs {
                 .Some(el) => {
                     let best_ms = el.u64_or("bestMs", 0u64)?
                     let medal = el.u64_or("medal", 0u64)?
-                    if best_ms <= 3600000u64 && medal <= 3u64 && !(medal > 0u64 && best_ms == 0u64) {
+                    if best_ms <= shudama.sim.MAX_RECORD_MS.to_u64() && medal <= 3u64 && !(medal > 0u64 && best_ms == 0u64) {
                         state.sim.set_record(idx, best_ms.to_u32(), medal.to_u32())
                     }
                     idx += 1u32
@@ -92,11 +89,16 @@ pub fn load_ghost_from_dir(dir: str, mut state: shudama.State, course_id: u32) -
     try {
         let root = std.json.Cursor.new(raw.view_of())
         let time_ms = root.u64_or("timeMs", 0u64)?
+        let sample_dt_ms = root.u64_or("sampleDtMs", 50u64)?
+        if sample_dt_ms > 0u64 && sample_dt_ms <= 3600000u64 {
+            state.sim.pb_ghost.set_sample_dt(sample_dt_ms.to_f32() / 1000.0f32)
+        }
         match root.opt_field("samples")? {
             .Some(arr) => {
                 let arr_cur = arr
                 let vals: Vec<f32> = []
-                while vals.len() < MAX_GHOST_FLOATS {
+                let max_floats = shudama.sim.GHOST_MAX_SAMPLES * 7u64
+                while vals.len() < max_floats {
                     match arr_cur.next_elem()? {
                         .Some(el) => {
                             vals.push(el.as_f64()?.to_f32())
@@ -123,7 +125,7 @@ pub fn load_ghost_from_dir(dir: str, mut state: shudama.State, course_id: u32) -
             }
             .None => {}
         }
-        if time_ms <= 3600000u64 {
+        if time_ms <= shudama.sim.MAX_RECORD_MS.to_u64() {
             state.sim.pb_ghost.time_ms = time_ms.to_u32()
         }
         true
@@ -134,11 +136,12 @@ pub fn load_ghost_from_dir(dir: str, mut state: shudama.State, course_id: u32) -
 
 pub fn save_ghost_to_dir(dir: str, state: shudama.State, course_id: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
     if dir.len() == 0u64 || course_id >= shudama.sim.COURSE_COUNT { return }
-    let count = std.num.min(state.sim.pb_ghost.count, MAX_GHOST_SAMPLES)
+    let count = std.num.min(state.sim.pb_ghost.count, shudama.sim.GHOST_MAX_SAMPLES.to_u32())
     if count < 2u32 { return }
     let time_ms = state.sim.pb_ghost.time_ms
+    let sample_dt_ms = (state.sim.pb_ghost.sample_dt * 1000.0f32 + 0.5f32).to_u32()
     std.sys.Fs.make_dir_all(dir)?
-    let out = "{\"timeMs\":$time_ms,\"samples\":["
+    let out = "{\"timeMs\":$time_ms,\"sampleDtMs\":$sample_dt_ms,\"samples\":["
     for i in 0u32..count {
         if i > 0u32 { out.push(",") }
         let sm = state.sim.pb_ghost.samples[i.to_u64()]

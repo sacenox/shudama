@@ -310,6 +310,76 @@ test "flipped gravity triggers 3d aabb out of bounds" {
     assert(sim.mode() is .OutOfBounds)
 }
 
+test "ghost track compacts adaptively without truncating long runs" {
+    let g = shudama.sim.GhostTrack.empty()
+    let total = shudama.sim.GHOST_MAX_SAMPLES + 1u64
+    for i in 0u64..total {
+        g.push(gota.math.vec3(i.to_f32(), 0.0, 0.0), gota.math.NO_TURN)
+    }
+    assert(g.count == 3601u32)
+    assert(approx(g.sample_dt, 0.1f32, 0.0001f32))
+    match g.sample_at(180.0) {
+        .Some(sm) => assert(approx(sm.pos.x, 3600.0f32, 0.01f32))
+        .None => assert(false)
+    }
+    match g.sample_at(360.0) {
+        .Some(sm) => assert(approx(sm.pos.x, 7200.0f32, 0.01f32))
+        .None => assert(false)
+    }
+}
+
+test "world ghost stride doubles when adaptive compaction occurs" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    for i in 0u64..shudama.sim.GHOST_MAX_SAMPLES {
+        sim.rec_ghost.push(gota.math.vec3(i.to_f32(), 0.0, 0.0), gota.math.NO_TURN)
+    }
+    sim.ghost_tick_counter = 0
+    let _ = step_idle(mut sim, fwd)
+    assert(sim.ghost_stride == 12u32)
+    assert(approx(sim.rec_ghost.sample_dt, 0.1f32, 0.0001f32))
+}
+
+test "pb ghost promotes and replays runs beyond 180 seconds" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    for i in 0u32..4000u32 {
+        let t = i.to_f32() * shudama.sim.GHOST_SAMPLE_DT
+        sim.rec_ghost.push(gota.math.vec3(t, 0.20, 0.0), gota.math.NO_TURN)
+    }
+    sim.run_time = 200.0
+    sim.gems_collected = sim.course.gem_count
+    sim.body.pos = sim.course.finish_pos.add(gota.math.vec3(0.0, 0.4, 0.0))
+    sim.body.prev_pos = sim.body.pos
+    let ev = step_idle(mut sim, fwd)
+    assert(ev.finished)
+    assert(sim.pb_ghost.time_ms > 200000u32)
+    assert(sim.pb_ghost.count >= 4001u32)
+    match sim.pb_ghost.sample_at(199.0) {
+        .Some(sm) => assert(approx(sm.pos.x, 199.0f32, 0.05f32))
+        .None => assert(false)
+    }
+}
+
+test "runs beyond the record limit do not store an inconsistent pb ghost" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    sim.records[0u64] = shudama.sim.EMPTY_RECORD
+    sim.ghost_dirty = false
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    sim.rec_ghost.push(gota.math.vec3(0.0, 0.20, 0.0), gota.math.NO_TURN)
+    sim.run_time = 3601.0
+    sim.gems_collected = sim.course.gem_count
+    sim.body.pos = sim.course.finish_pos.add(gota.math.vec3(0.0, 0.4, 0.0))
+    sim.body.prev_pos = sim.body.pos
+    let ev = step_idle(mut sim, fwd)
+    assert(ev.finished)
+    assert(!sim.ghost_dirty)
+    assert(sim.records[0u64].best_ms == 0u32)
+}
+
 test "pb ghost stays monotonic during hourglass time pause" {
     let sim = shudama.sim.SimWorld.new()
     sim.load_course(1, false)
@@ -362,6 +432,88 @@ test "coyote window allows mid-air jump after leaving deck" {
     s.input.on_scancode(gota.input.KEY_SPACE, true)
     s.input.step_timers(gota.physics.FIXED_DT, false)
     assert(!s.input.consume_jump())
+}
+
+test "held space bounce clears coyote and blocks free air jump" {
+    let sim = shudama.sim.SimWorld.new()
+    sim.load_course(0, false)
+    let fwd = gota.math.vec3(0.0, 0.0, -1.0)
+    for _ in 0u32..90u32 {
+        let _ = step_idle(mut sim, fwd)
+    }
+    assert(sim.body.grounded)
+    let ev_bounce = sim.step_tick(shudama.sim.TickInput { cam_fwd: fwd, jump_pressed: true }, gota.physics.FIXED_DT)
+    assert(ev_bounce.jumped)
+    assert(!sim.body.grounded)
+    assert(sim.coyote_timer == 0.0f32)
+    for _ in 0u32..6u32 {
+        let _ = step_idle(mut sim, fwd)
+    }
+    let vy_before = sim.body.vel.y
+    let ev_air = sim.step_tick(shudama.sim.TickInput { cam_fwd: fwd, jump_pressed: true }, gota.physics.FIXED_DT)
+    assert(!ev_air.jumped)
+    assert(sim.body.vel.y < vy_before)
+}
+
+test "state held space bounce clears jump buffer and coyote" {
+    let s = make_test_state()
+    let cmd = [0u32; 16384]
+    let data = [0.0f32; 65536]
+    let idx = [0u32; 16384]
+    s.sim.load_course(0, false)
+    for _ in 0u32..30u32 {
+        let _ = s.step(1.0 / 120.0, 1280, 720, mut cmd, mut data, mut idx)
+    }
+    assert(s.sim.body.grounded)
+    s.input.on_scancode(gota.input.KEY_SPACE, true)
+    let bounced = false
+    for _ in 0u32..24u32 {
+        let _ = s.step(1.0 / 120.0, 1280, 720, mut cmd, mut data, mut idx)
+        if !s.sim.body.grounded && s.sim.body.vel.y > 5.0 {
+            bounced = true
+            break
+        }
+    }
+    assert(bounced)
+    assert(s.input.coyote_timer == 0.0f32)
+    assert(!s.input.jump_queued)
+    assert(s.input.jump_buffer_timer == 0.0f32)
+    for _ in 0u32..6u32 {
+        let _ = s.step(1.0 / 120.0, 1280, 720, mut cmd, mut data, mut idx)
+    }
+    let vy_before = s.sim.body.vel.y
+    s.input.on_scancode(gota.input.KEY_SPACE, false)
+    s.input.on_scancode(gota.input.KEY_SPACE, true)
+    let _ = s.step(1.0 / 120.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(s.sim.body.vel.y < vy_before)
+}
+
+test "unlocked live capture click is ignored and locked click uses powerup" {
+    let s = make_test_state()
+    s.start_course(0)
+    s.sim.set_mode(.Playing)
+    s.input.pointer_locked = false
+    s.handle_pointer(2u32, 400.0, 300.0, 0u32, 0.0)
+    assert(!s.drag_orbit)
+    s.handle_pointer(3u32, 400.0, 300.0, 0u32, 0.0)
+    assert(!s.input.consume_use())
+    s.input.pointer_locked = true
+    s.handle_pointer(2u32, 400.0, 300.0, 0u32, 0.0)
+    s.handle_pointer(3u32, 400.0, 300.0, 0u32, 0.0)
+    assert(s.input.consume_use())
+    assert(!s.drag_orbit)
+}
+
+test "desk start click transitions to countdown and requests pointer lock" {
+    let s = make_test_state()
+    assert(wants_pointer_lock(s) == 0)
+    let (x, y, w, h) = shudama.view.desk_card_rect(1280.0, 720.0, 0u32)
+    s.handle_pointer(2u32, x + w * 0.5, y + h * 0.5, 0u32, 0.0)
+    assert(s.sim.mode() is .Countdown)
+    assert(wants_pointer_lock(s) == 1)
+    s.handle_pointer(3u32, x + w * 0.5, y + h * 0.5, 0u32, 0.0)
+    assert(!s.drag_orbit)
+    assert(!s.input.consume_use())
 }
 
 test "ffi inputs reject nan and inf without poisoning state" {

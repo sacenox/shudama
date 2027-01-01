@@ -208,6 +208,17 @@ pub fn State.race_ghost(mut s: State) {
     s.restart_course()
 }
 
+priv fn State.consume_jump_input(mut s: State) -> bool {
+    let consumed = s.input.consume_jump()
+    let held_grounded = s.input.jump_held() && s.sim.body.grounded
+    if held_grounded {
+        s.input.coyote_timer = 0.0
+        s.input.jump_queued = false
+        s.input.jump_buffer_timer = 0.0
+    }
+    consumed || held_grounded
+}
+
 pub fn State.open_desk(mut s: State) {
     s.frozen_shot = false
     s.finish_hover = -1
@@ -559,6 +570,11 @@ pub fn State.handle_pointer(mut s: State, kind: u32, raw_x: f32, raw_y: f32, but
         }
         _ => {
             if kind == 2 {
+                if button == 0 && !s.input.pointer_locked {
+                    s.drag_orbit = false
+                    s.drag_moved = false
+                    return
+                }
                 if button == 0 && s.input.pointer_locked {
                     s.input.use_queued = true
                 }
@@ -655,7 +671,7 @@ pub fn State.step(
             let fwd = s.cam.horizontal_forward()
             let right = s.cam.horizontal_right()
             let move_dir = fwd.scale(my).add(right.scale(mx))
-            let want_jump = s.input.consume_jump() || (s.input.jump_held() && s.sim.body.grounded)
+            let want_jump = s.consume_jump_input()
             let want_use = s.input.consume_use()
             let ev = s.sim.step_tick(
                 shudama.sim.TickInput { move_dir, cam_fwd: fwd, jump_pressed: want_jump, use_powerup: want_use },
@@ -885,6 +901,23 @@ pub fn get_medal(s: State, course_id: u32) -> u32 {
     if course_id < shudama.sim.COURSE_COUNT { s.sim.records[course_id.to_u64()].medal } else { 0 }
 }
 
+@export("shudama_ghost_capacity")
+pub fn ghost_capacity() -> u32 {
+    shudama.sim.GHOST_MAX_SAMPLES.to_u32()
+}
+
+@export("shudama_ghost_sample_dt")
+pub fn ghost_sample_dt(s: State) -> f32 {
+    s.sim.pb_ghost.sample_dt
+}
+
+@export("shudama_ghost_set_sample_dt")
+pub fn ghost_set_sample_dt(mut s: State, dt: f32) {
+    if is_finite_f32(dt) {
+        s.sim.pb_ghost.set_sample_dt(dt)
+    }
+}
+
 @export("shudama_ghost_dirty")
 pub fn ghost_dirty(s: State) -> u32 {
     if s.sim.ghost_dirty { 1 } else { 0 }
@@ -912,7 +945,7 @@ pub fn ghost_push(mut s: State, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz:
 
 @export("shudama_ghost_set_time")
 pub fn ghost_set_time(mut s: State, time_ms: u32) {
-    if time_ms <= 3600000 {
+    if time_ms <= shudama.sim.MAX_RECORD_MS {
         s.sim.pb_ghost.time_ms = time_ms
     }
 }

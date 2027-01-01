@@ -96,6 +96,7 @@ test "state records and ghost round-trip in temp directory" {
         s1.sim.pb_ghost.push(gota.math.vec3(1.25f32, 0.20f32, -3.50f32), gota.math.NO_TURN)
         s1.sim.pb_ghost.push(gota.math.vec3(1.50f32, 0.20f32, -4.75f32), gota.math.quat_normalize(gota.math.Quat { x: 0.0f32, y: 0.7071f32, z: 0.0f32, w: 0.7071f32 }))
         s1.sim.pb_ghost.time_ms = 17420u32
+        s1.sim.pb_ghost.set_sample_dt(0.2f32)
 
         let ok_rec = try { save_records_to_dir(dir, s1)?; true } catch { std.sys.IoError { .. } => false }
         let ok_gh = try { save_ghost_to_dir(dir, s1, 0u32)?; true } catch { std.sys.IoError { .. } => false }
@@ -112,6 +113,7 @@ test "state records and ghost round-trip in temp directory" {
         assert(load_ghost_from_dir(dir, mut s2, 0u32))
         assert(s2.sim.pb_ghost.count == 2u32)
         assert(s2.sim.pb_ghost.time_ms == 17420u32)
+        assert(std.f32.abs(s2.sim.pb_ghost.sample_dt - 0.2f32) < 0.001f32)
         assert(std.f32.abs(s2.sim.pb_ghost.samples[1u64].pos.z - (-4.75f32)) < 0.01f32)
     }
 }

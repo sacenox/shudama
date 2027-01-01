@@ -3,7 +3,8 @@ import { bootGame } from './shell.js';
 const STORAGE_KEY = 'shudama_records_v2';
 const GHOST_PREFIX = 'shudama_ghost_v2_';
 const COURSE_COUNT = 8;
-const MAX_GHOST_FLOATS = 3600 * 7;
+const GHOST_FALLBACK_SAMPLES = 7200;
+const MAX_RECORD_MS = 3600000;
 
 const AUDIO_CUES = [
   null,
@@ -251,7 +252,13 @@ function loadGhostForCourse(blood, statePtr, cid) {
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.samples)) return;
     const arr = parsed.samples;
-    const limit = Math.min(arr.length, MAX_GHOST_FLOATS);
+    const capacity = (blood.shudama_ghost_capacity?.(statePtr) ?? GHOST_FALLBACK_SAMPLES) >>> 0;
+    const limit = Math.min(arr.length, capacity * 7);
+    const sampleDtMsRaw = Number(parsed.sampleDtMs);
+    const sampleDtMs = Number.isFinite(sampleDtMsRaw) && sampleDtMsRaw > 0 && sampleDtMsRaw <= MAX_RECORD_MS
+      ? Math.floor(sampleDtMsRaw)
+      : 50;
+    blood.shudama_ghost_set_sample_dt?.(statePtr, sampleDtMs / 1000);
     for (let i = 0; i + 6 < limit; i += 7) {
       const px = arr[i];
       const py = arr[i + 1];
@@ -278,7 +285,7 @@ function loadGhostForCourse(blood, statePtr, cid) {
       }
       blood.shudama_ghost_push?.(statePtr, px, py, pz, qx, qy, qz, qw);
     }
-    const timeMs = Number.isFinite(parsed.timeMs) && parsed.timeMs >= 0 && parsed.timeMs <= 3600000
+    const timeMs = Number.isFinite(parsed.timeMs) && parsed.timeMs >= 0 && parsed.timeMs <= MAX_RECORD_MS
       ? Math.floor(parsed.timeMs) >>> 0
       : 0;
     blood.shudama_ghost_set_time?.(statePtr, timeMs);
@@ -287,8 +294,10 @@ function loadGhostForCourse(blood, statePtr, cid) {
 
 function saveGhostForCourse(blood, statePtr, cid) {
   try {
-    const count = Math.min((blood.shudama_ghost_count?.(statePtr) ?? 0) >>> 0, 3600);
+    const capacity = (blood.shudama_ghost_capacity?.(statePtr) ?? GHOST_FALLBACK_SAMPLES) >>> 0;
+    const count = Math.min((blood.shudama_ghost_count?.(statePtr) ?? 0) >>> 0, capacity);
     const timeMs = (blood.shudama_ghost_time_ms?.(statePtr) ?? 0) >>> 0;
+    const sampleDtMs = Math.max(1, Math.round((blood.shudama_ghost_sample_dt?.(statePtr) ?? 0.05) * 1000));
     if (count < 2) return;
     const samples = [];
     for (let i = 0; i < count; i++) {
@@ -302,7 +311,7 @@ function saveGhostForCourse(blood, statePtr, cid) {
         Number((blood.shudama_ghost_sample_f32?.(statePtr, i, 6) ?? 1).toFixed(4)),
       );
     }
-    localStorage.setItem(`${GHOST_PREFIX}${cid}`, JSON.stringify({ timeMs, samples }));
+    localStorage.setItem(`${GHOST_PREFIX}${cid}`, JSON.stringify({ timeMs, sampleDtMs, samples }));
   } catch {}
 }
 
@@ -331,7 +340,7 @@ bootGame({
         if (!rec || !Number.isFinite(rec.bestMs) || !Number.isFinite(rec.medal)) continue;
         const bestMs = Math.floor(rec.bestMs);
         const medal = Math.floor(rec.medal);
-        if (bestMs < 0 || bestMs > 3600000 || medal < 0 || medal > 3) continue;
+        if (bestMs < 0 || bestMs > MAX_RECORD_MS || medal < 0 || medal > 3) continue;
         if (medal > 0 && bestMs === 0) continue;
         blood.shudama_set_record?.(statePtr, i >>> 0, bestMs >>> 0, medal >>> 0);
       }
@@ -398,6 +407,9 @@ bootGame({
           lastLoadedGhostCourse = -1;
         }
       },
+      wantsPointerLock() {
+        return (blood.shudama_wants_pointer_lock?.(statePtr) ?? 0) !== 0;
+      },
       telemetry() {
         return {
           mode: blood.shudama_get_mode?.(statePtr) ?? 0,
@@ -410,4 +422,15 @@ bootGame({
       },
     };
   },
+}).then(api => {
+  const canvas = document.getElementById('view');
+  if (!canvas) return;
+  const lockFromGesture = e => {
+    if (e.type === 'keydown' && (e.code === 'Escape' || e.key === 'Escape' || e.repeat)) return;
+    if (!api.wantsPointerLock?.()) return;
+    if (document.pointerLockElement === canvas) return;
+    api.requestPointerLock?.();
+  };
+  canvas.addEventListener('pointerdown', lockFromGesture);
+  window.addEventListener('keydown', lockFromGesture);
 });
